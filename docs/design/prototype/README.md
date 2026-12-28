@@ -8,7 +8,7 @@ One self-contained HTML file per design, built by `bun run pages`.
 | Animated | `skinstudio-animated-v2.html` | https://claude.ai/artifact/PWG4RRHMksnCAJxyXenXPg |
 | Professional | `skinstudio-professional-v2.html` | https://claude.ai/artifact/JCLDUv3wPcfnEG8kRUjBUe |
 
-The pages open only for their owner until the owner shares them.
+The owner decides who can open the pages. Anyone with a link can open them now. They hold demo data only.
 
 ## Ask for a change
 
