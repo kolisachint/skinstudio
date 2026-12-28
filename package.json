@@ -1,0 +1,24 @@
+{
+  "name": "skinstudio",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun --hot server.ts",
+    "check": "tsc --noEmit -p . && bun check --aot server.ts",
+    "test": "bun test prototypes",
+    "build": "bun compile ./server.ts --outfile ./dist/skinstudio",
+    "pages": "bun scripts/pages.ts"
+  },
+  "dependencies": {
+    "motion": "15.0.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "bun": "1.5.0",
+    "typescript": "^7.1.2"
+  }
+}
