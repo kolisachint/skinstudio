@@ -5,9 +5,10 @@ import * as c from "../shared/clinic";
 import { LATER, WORKS } from "../shared/about";
 import { addDays, clock, daysFrom, dmy, initials, inr, NOW, plural, TODAY, weekday } from "../shared/format";
 import { Icon, type IconName } from "../shared/icons";
-import type { Appt, Clinic, Id, Invoice, Item, Mode, Pack, Role } from "../shared/types";
+import type { Appt, Clinic, Id, Invoice, Item, Mode, Pack, User } from "../shared/types";
 import { Count, usePanel } from "../shared/ui";
-import { type Screen, useStage } from "../shared/stage";
+import { ConsentForm, FileLog, FinishForm, type Look, NewPatientForm, SignedIn } from "../shared/forms";
+import { CONSENT_VISIT, EXAMPLE, type Screen, useStage } from "../shared/stage";
 import { useClinic, type Desk } from "../shared/useClinic";
 
 // ANIMATED: the clinic as a live floor. People are tokens, and every change is a movement you can follow.
@@ -15,8 +16,9 @@ import { useClinic, type Desk } from "../shared/useClinic";
 type View = "floor" | "time" | "people" | "money" | "stock";
 type Panel =
   | { kind: "visit"; id: Id } | { kind: "person"; id: Id } | { kind: "bill"; id: Id } | { kind: "item"; id: Id }
-  | { kind: "rx"; id: Id } | { kind: "book"; who?: Id; doctor?: Id; date?: string; start?: number } | { kind: "about" };
+  | { kind: "rx"; id: Id } | { kind: "finish"; id: Id } | { kind: "consent"; id: Id } | { kind: "book"; fresh?: boolean; who?: Id; doctor?: Id; date?: string; start?: number } | { kind: "about" };
 interface Props { d: Desk; open: (p: Panel) => void }
+const LOOK: Look = { btn: "btn", quiet: "btn ghost", pills: "chips", hint: "hush", error: "warn" };
 
 const MODES: Mode[] = ["UPI", "Cash", "Card", "Bank transfer"];
 const springy = { type: "spring", stiffness: 260, damping: 24, mass: 0.9 } as const;
@@ -35,15 +37,15 @@ function App() {
   const dir = place >= last.current ? 1 : -1;
   useEffect(() => { last.current = place; }, [place]);
   const HOME: Record<View, Screen> = { floor: "today", time: "diary", people: "patients", money: "money", stock: "stock" };
-  const OPEN: Partial<Record<Panel["kind"], Screen>> = { visit: "visit", person: "patient", bill: "pay", item: "item", rx: "prescription", book: "book" };
-  useStage((panel && OPEN[panel.kind]) ?? HOME[view], (x) => {
-    d.setRole("owner"); setQ("");
-    setView(x === "diary" || x === "book" ? "time" : x === "patients" || x === "patient" || x === "prescription" ? "people" : x === "money" || x === "pay" ? "money" : x === "stock" || x === "item" ? "stock" : "floor");
+  const OPEN: Partial<Record<Panel["kind"], Screen>> = { visit: "visit", person: "patient", bill: "pay", item: "item", rx: "prescription", book: "book", finish: "finish", consent: "consent" };
+  useStage(panel?.kind === "book" && panel.fresh ? "new" : (panel && OPEN[panel.kind]) ?? HOME[view], d.me, (x, role) => {
+    const ex = EXAMPLE[role]; setQ("");
+    setView(x === "diary" || x === "book" || x === "new" ? "time" : x === "patients" || x === "patient" || x === "prescription" ? "people" : x === "money" || x === "pay" ? "money" : x === "stock" || x === "item" ? "stock" : "floor");
     const bill = c.openBills(d.s).find((i) => i.patient === "p8") ?? c.openBills(d.s)[0];
-    setPanel(x === "visit" ? { kind: "visit", id: "t9" } : x === "patient" ? { kind: "person", id: "p8" } : x === "prescription" ? { kind: "rx", id: "p7" } : x === "item" ? { kind: "item", id: "thuja" } : x === "book" ? { kind: "book" } : x === "pay" && bill ? { kind: "bill", id: bill.id } : null);
+    setPanel(x === "visit" ? { kind: "visit", id: ex.visit } : x === "finish" ? { kind: "finish", id: ex.finish } : x === "consent" ? { kind: "consent", id: CONSENT_VISIT } : x === "patient" ? { kind: "person", id: ex.patient } : x === "prescription" ? { kind: "rx", id: ex.rx } : x === "item" ? { kind: "item", id: "thuja" } : x === "book" || x === "new" ? { kind: "book", fresh: x === "new" } : x === "pay" && bill ? { kind: "bill", id: bill.id } : null);
     window.scrollTo({ top: 0 });
-  });
-  const setRole = (r: Role) => { d.setRole(r); setPanel(null); if ((view === "money" && !c.can(r, "money")) || (view === "stock" && !c.can(r, "stock"))) setView("floor"); };
+  }, d.login);
+  const changed = (_: User) => { setPanel(null); setQ(""); setView("floor"); };
   const props: Props = { d, open: setPanel };
   const found = q.trim() ? c.search(d.s, q).slice(0, 6) : [];
   return (
@@ -60,11 +62,11 @@ function App() {
                 {found.map((p) => <li key={p.id}><button onClick={() => { setPanel({ kind: "person", id: p.id }); setQ(""); }}><Face name={p.name} /><b>{p.name}</b><span>{p.mobile}</span></button></li>)}
                 {found.length === 0 && <li className="none">No patient matches “{q}”.</li>}
               </motion.ul>}</AnimatePresence></div>
-            <label className="role"><span className="sr">Show the app as</span><select id="role" value={d.role} onChange={(e) => setRole(e.target.value as Role)}><option value="owner">Owner</option><option value="doctor">Doctor</option><option value="reception">Reception</option></select></label>
+            <SignedIn d={d} onChange={changed} />
           </header>
           <p className="demo"><b>DEMO DATA</b> Clock fixed at {clock(NOW)}, {dmy(TODAY)}. <button onClick={() => setPanel({ kind: "about" })}>What works here</button></p>
           <AnimatePresence mode="popLayout" initial={false} custom={dir}>
-            <motion.main key={view} initial={{ opacity: 0, x: 90 * dir }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -90 * dir, transition: { duration: 0.16 } }}>
+            <motion.main key={d.me.id + view} initial={{ opacity: 0, x: 90 * dir }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -90 * dir, transition: { duration: 0.16 } }}>
               {view === "floor" && <Floor {...props} />}
               {view === "time" && <River {...props} />}
               {view === "people" && <People {...props} />}
@@ -81,7 +83,9 @@ function App() {
           {panel.kind === "bill" && <PayPanel d={d} id={panel.id} close={() => setPanel(null)} />}
           {panel.kind === "item" && <ItemPanel d={d} id={panel.id} />}
           {panel.kind === "rx" && <RxPanel d={d} id={panel.id} close={() => setPanel(null)} />}
-          {panel.kind === "book" && <BookPanel d={d} start={panel} close={() => setPanel(null)} />}
+          {panel.kind === "finish" && <FinishForm d={d} id={panel.id} look={LOOK} done={() => setPanel(null)} />}
+          {panel.kind === "consent" && <ConsentForm d={d} id={panel.id} look={LOOK} done={() => setPanel(null)} />}
+          {panel.kind === "book" && <BookPanel key={String(panel.fresh ?? false)} d={d} start={panel} fresh={(x, who) => setPanel({ ...panel, fresh: x, ...(who ? { who } : {}) })} close={() => setPanel(null)} />}
           {panel.kind === "about" && <><h2>What works here</h2><ul className="ticks">{WORKS.map((w) => <li key={w}><Icon n="check" size={20} />{w}</li>)}</ul><p>{LATER}</p><button className="btn ghost" onClick={() => { d.reset(); setPanel(null); setView("floor"); }}>Start the demo again</button></>}
         </Drawer>}
       </AnimatePresence>
@@ -138,7 +142,7 @@ function Token({ a, s, sub, onOpen, onDrop }: { a: Appt; s: Clinic; sub: string;
   );
 }
 function Floor({ d, open }: Props) {
-  const { s, role } = d;
+  const { s, role, me } = d;
   const t = c.day(s, TODAY);
   const g = c.glance(s);
   const money = c.can(role, "money");
@@ -146,10 +150,13 @@ function Floor({ d, open }: Props) {
   const unpaid = (a: Appt): Invoice | undefined => s.invoices.find((i) => i.id === a.invoice && c.due(i) > 0);
   const desk = t.filter((a) => a.status === "done" && unpaid(a));
   const home = t.filter((a) => a.status === "done" && !unpaid(a));
+  /** One tap: does the step, or opens the short form the step needs. */
+  const go = (a: Appt) => { const n = c.nextStep(s, a, me); if (n?.ask) open({ kind: n.ask, id: a.id }); else d.act((x, r) => c.step(x, a.id, r)); };
   const drop = (a: Appt) => (z: Zone) => {
     if (z === "door" || (z === "wait" && a.status === "arrived") || (z === a.room && a.status === "inroom")) return;
     if (z === "wait" && a.status === "booked") { d.act((x, r) => c.step(x, a.id, r)); return; }
-    if (z === "desk" && a.status === "inroom") { d.act((x, r) => c.step(x, a.id, r)); return; }
+    if (z === "desk" && a.status === "inroom") { if (c.treats(me, a)) open({ kind: "finish", id: a.id }); else d.act((x, r) => c.finish(x, a.id, r, { skin: null, action: "", note: "" })); return; }
+    if (z === a.room && a.status !== "inroom" && c.treats(me, a) && !c.consented(s, a) && !c.hold(s, a.id)) { open({ kind: "consent", id: a.id }); return; }
     if (z === a.room && (a.status === "arrived" || a.status === "booked")) {
       d.act((x, r) => { if (a.status === "arrived") return c.step(x, a.id, r); const one = c.step(x, a.id, r); return one.ok ? c.step(one.s, a.id, r) : one; });
       return;
@@ -164,19 +171,19 @@ function Floor({ d, open }: Props) {
         <section className="zone door" data-part="Arriving" data-zone="door"><h2>Arriving <Count value={booked.length} /></h2><div className="lane">{booked.map((a) => <Token key={a.id} a={a} s={s} sub={clock(a.start)} onOpen={visit(a)} onDrop={drop(a)} />)}</div></section>
         <section className="zone wait" data-part="Waiting" data-zone="wait"><h2>Waiting <Count value={wait.length} /></h2><div className="lane">{wait.map((a) => <Token key={a.id} a={a} s={s} sub={`For ${c.roomName(a.room).toLowerCase()}`} onOpen={visit(a)} onDrop={drop(a)} />)}{wait.length === 0 && <p className="hush">Nobody is waiting</p>}</div></section>
         <div className="rooms" data-part="Rooms">
-          {c.ROOMS.map((r) => { const a = t.find((x) => x.status === "inroom" && x.room === r.id); return <Room key={r.id} id={r.id} name={r.name} a={a} s={s} token={a ? <Token key={a.id} a={a} s={s} sub={c.svc(a.service).name} onOpen={visit(a)} onDrop={drop(a)} /> : null} finish={a ? () => d.act((x, rr) => c.step(x, a.id, rr)) : undefined} next={wait.find((x) => x.room === r.id)} hold={(n) => { const t2 = c.step(s, n.id, role); return t2.ok ? null : `${c.patient(s, n.patient).name.split(" ")[0]} is next, when ${c.doctorName(n.doctor)} is free`; }} start={(n) => d.act((x, rr) => c.step(x, n.id, rr))} />; })}
+          {d.rooms.map((r) => { const a = t.find((x) => x.status === "inroom" && x.room === r.id); return <Room key={r.id} id={r.id} name={r.name} a={a} s={s} token={a ? <Token key={a.id} a={a} s={s} sub={c.svc(a.service).name} onOpen={visit(a)} onDrop={drop(a)} /> : null} finish={a && c.treats(me, a) ? () => open({ kind: "finish", id: a.id }) : undefined} next={wait.find((x) => x.room === r.id)} hold={(n) => { const first = c.patient(s, n.patient).name.split(" ")[0]; return c.hold(s, n.id) ? `${first} is next, when ${c.doctorName(n.doctor)} is free` : c.treats(me, n) ? null : `${first} is next. ${c.doctorName(n.doctor)} starts it`; }} word={(n) => (c.consented(s, n) ? "Start next" : "Get consent")} start={go} />; })}
         </div>
-        <section className="zone desk" data-part="To pay" data-zone="desk"><h2>{money ? "To pay" : "At the desk"} <Count value={desk.length} /></h2><div className="lane">{desk.map((a) => { const i = unpaid(a); return <Token key={a.id} a={a} s={s} sub={money && i ? `${inr(c.due(i))} due` : "Paying"} onOpen={() => (money && i ? open({ kind: "bill", id: i.id }) : open({ kind: "visit", id: a.id }))} />; })}{desk.length === 0 && <p className="hush">All paid up</p>}</div></section>
+        <section className="zone desk" data-part="To pay" data-zone="desk"><h2>{money ? "To pay" : "Desk"} <Count value={desk.length} /></h2><div className="lane">{desk.map((a) => { const i = unpaid(a); return <Token key={a.id} a={a} s={s} sub={money && i ? `${inr(c.due(i))} due` : "Paying"} onOpen={() => (money && i ? open({ kind: "bill", id: i.id }) : open({ kind: "visit", id: a.id }))} />; })}{desk.length === 0 && <p className="hush">{money ? "All paid up" : fine ? "Drop a person here to finish the visit" : "Reception takes the payment"}</p>}</div></section>
         <section className="zone home" data-part="Gone home"><h2>Gone home <Count value={home.length} /></h2><div className="pile">{home.map((a) => <motion.button layout layoutId={`t-${a.id}`} key={a.id} className={`token tiny ${tone(a.doctor)}`} onClick={visit(a)} aria-label={c.patient(s, a.patient).name}><span className="face">{initials(c.patient(s, a.patient).name)}</span></motion.button>)}</div>
           {money && <p className="sum"><Count value={g.collected} money /><span>collected today</span></p>}</section>
       </div>
-      <p className="tip">{fine ? "Drag a person to the next place, or tap to see more." : "Tap a person to see more."} <Key /></p>
+      <p className="tip">{fine ? "Drag a person to the next place, or tap to see more." : "Tap a person to see more."} <Key d={d} /></p>
     </LayoutGroup>
   );
 }
-function Key() { return <span className="key">{c.DOCTORS.map((x) => <span key={x.id}><i className={tone(x.id)} />{x.short}</span>)}</span>; }
+function Key({ d }: { d: Desk }) { return <span className="key">{d.doctors.map((x) => <span key={x.id}><i className={tone(x.id)} />{x.short}</span>)}</span>; }
 
-function Room({ id, name, a, token, finish, next, hold, start }: { id: Id; name: string; a: Appt | undefined; s: Clinic; token: ReactNode; finish: (() => void) | undefined; next: Appt | undefined; hold: (a: Appt) => string | null; start: (a: Appt) => void }) {
+function Room({ id, name, a, token, finish, next, hold, word, start }: { id: Id; name: string; a: Appt | undefined; s: Clinic; token: ReactNode; finish: (() => void) | undefined; next: Appt | undefined; hold: (a: Appt) => string | null; word: (a: Appt) => string; start: (a: Appt) => void }) {
   const why = next ? hold(next) : null;
   // Someone who starts early still gets the full length of the treatment.
   const rest = a ? Math.min(a.mins, a.start + a.mins - NOW) : 0;
@@ -189,7 +196,7 @@ function Room({ id, name, a, token, finish, next, hold, start }: { id: Id; name:
       <div className="seat">{token}</div>
       <div className="foot">
         <div className="fill"><motion.i initial={false} animate={{ scaleX: part }} transition={{ duration: 0.9, ease: [0.2, 0.8, 0.2, 1] }} /></div>
-        {a ? <motion.button whileTap={{ scale: 0.92 }} className="btn small" onClick={finish}>Finish</motion.button> : next && why ? <p className="hold">{why}</p> : next ? <motion.button whileTap={{ scale: 0.92 }} className="btn small" onClick={() => start(next)}>Start next</motion.button> : null}
+        {a ? (finish ? <motion.button whileTap={{ scale: 0.92 }} className="btn small" onClick={finish}>Finish</motion.button> : <p className="hold">{c.doctorName(a.doctor)} finishes this</p>) : next && why ? <p className="hold">{why}</p> : next ? <motion.button whileTap={{ scale: 0.92 }} className="btn small" onClick={() => start(next)}>{word(next)}</motion.button> : null}
       </div>
     </section>
   );
@@ -218,7 +225,7 @@ function River({ d, open }: Props) {
   const [by, setBy] = useState<"doctor" | "room" | "machine">("doctor");
   const [date, setDate] = useState(TODAY);
   const box = useRef<HTMLDivElement>(null);
-  const lanes = by === "doctor" ? c.DOCTORS.map((x) => ({ id: x.id, name: x.short })) : by === "room" ? c.ROOMS : c.MACHINES;
+  const lanes = by === "doctor" ? d.doctors.map((x) => ({ id: x.id, name: x.short })) : by === "room" ? d.rooms : c.MACHINES;
   const list = c.day(s, date).filter((a) => a.status !== "cancelled" && (by !== "machine" || a.machine));
   const days = Array.from({ length: 11 }, (_, i) => addDays(TODAY, i - 3)).filter((x) => weekday(x) !== "Sunday");
   useEffect(() => { const el = box.current; if (el) el.scrollLeft = ((NOW - START) / SPAN) * el.scrollWidth - el.clientWidth / 2; }, []);
@@ -235,7 +242,7 @@ function River({ d, open }: Props) {
     <>
       <div className="bar-top">
         <div className="days">{days.map((x) => <button key={x} aria-pressed={x === date} onClick={() => setDate(x)}>{x === date && <motion.i layoutId="day" className="blob" />}<span>{x === TODAY ? "Today" : weekday(x).slice(0, 3)}</span><b>{x.slice(8)}</b></button>)}</div>
-        <div className="seg" role="group" aria-label="Lanes">{(["doctor", "room", "machine"] as const).map((x) => <button key={x} aria-pressed={by === x} onClick={() => setBy(x)}>{by === x && <motion.i layoutId="by" className="blob" />}<span>By {x}</span></button>)}</div>
+        <div className="seg" role="group" aria-label="Lanes">{(d.role === "tenant" ? (["doctor"] as const) : (["doctor", "room", "machine"] as const)).map((x) => <button key={x} aria-pressed={by === x} onClick={() => setBy(x)}>{by === x && <motion.i layoutId="by" className="blob" />}<span>By {x}</span></button>)}</div>
         <button className="btn" onClick={() => open({ kind: "book", date: date < TODAY ? TODAY : date })}><Icon n="plus" />Book</button>
       </div>
       <div className="river" ref={box} data-part="River">
@@ -251,14 +258,14 @@ function River({ d, open }: Props) {
                 open({ kind: "book", date, start, ...(by === "doctor" ? { doctor: l.id } : {}) });
               }}>
                 <h3>{l.name}</h3>
-                {by === "doctor" && s.blocks.filter((b) => b.doctor === l.id && b.date === date).map((b) => <span key={b.start} className="away" style={{ left: `${((b.start - START) / SPAN) * 100}%`, width: `${(b.mins / SPAN) * 100}%` }}>{b.why}</span>)}
+                {by === "doctor" && c.away(s, l.id, date).map((b) => <span key={b.start} className="away" style={{ left: `${((b.start - START) / SPAN) * 100}%`, width: `${(b.mins / SPAN) * 100}%` }}>{b.why}</span>)}
                 {list.filter((a) => a[by] === l.id).map((a) => <Leaf key={a.id} a={a} s={s} live={a.status === "booked" || a.status === "arrived"} open={() => open({ kind: "visit", id: a.id })} drop={(i) => drop(a, i)} />)}
               </div>
             ))}
           </LayoutGroup>
         </div>
       </div>
-      <p className="tip">{fine ? "Drag a visit to move it. Tap an empty place to book." : "Tap a visit to move it. Tap an empty place to book."} <Key /></p>
+      <p className="tip">{fine ? "Drag a visit to move it. Tap an empty place to book." : "Tap a visit to move it. Tap an empty place to book."} <Key d={d} /></p>
     </>
   );
 }
@@ -274,20 +281,23 @@ function Leaf({ a, s, live, open, drop }: { a: Appt; s: Clinic; live: boolean; o
     </motion.button>
   );
 }
-function BookPanel({ d, start, close }: { d: Desk; start: { who?: Id; doctor?: Id; date?: string; start?: number }; close: () => void }) {
+function BookPanel({ d, start, fresh, close }: { d: Desk; fresh: (x: boolean, who?: Id) => void; start: { fresh?: boolean; who?: Id; doctor?: Id; date?: string; start?: number }; close: () => void }) {
   const [who, setWho] = useState<Id | null>(start.who ?? null);
   const [service, setService] = useState<Id | null>(null);
-  const [doctor, setDoctor] = useState<Id>(start.doctor ?? "an");
+  const [doctor, setDoctor] = useState<Id>(start.doctor ?? (d.role === "tenant" || d.role === "doctor" ? d.me.id : "an"));
   const [date, setDate] = useState(start.date && start.date >= TODAY ? start.date : TODAY);
   const [at, setAt] = useState<number | null>(start.start ?? null);
   const [q, setQ] = useState("");
-  const [mobile, setMobile] = useState("");
-  const free = useMemo(() => (who && service ? c.freeTimes(d.s, { patient: who, service, doctor, date }) : []), [d.s, who, service, doctor, date]);
-  const why = who && service && at !== null ? c.clash(d.s, { patient: who, service, doctor, date, start: at }) : null;
+  const p = who ? d.s.patients.find((x) => x.id === who) : undefined;
+  // A tenant's patient sees the tenant doctor, and everyone else a clinic doctor.
+  const docs = d.doctors.filter((x) => (!service || x.does.includes(service)) && (!p || (x.id === c.TENANT) === c.tenantPatient(p)));
+  useEffect(() => { if (docs[0] && !docs.some((x) => x.id === doctor)) setDoctor(docs[0].id); }, [service, who]);
+  const free = useMemo(() => (who && service ? d.free({ patient: who, service, doctor, date }) : []), [d.s, who, service, doctor, date]);
+  const why = who && service && at !== null ? d.clash({ patient: who, service, doctor, date, start: at }) : null;
   const near = why && at !== null ? [...free].sort((a, b) => Math.abs(a - at) - Math.abs(b - at)).slice(0, 4).sort((a, b) => a - b) : [];
   const days = Array.from({ length: 8 }, (_, i) => addDays(TODAY, i)).filter((x) => weekday(x) !== "Sunday");
   const list = c.search(d.s, q).slice(0, 5);
-  const add = () => { const r = c.addPatient(d.s, q, mobile); d.setS(r.s); setWho(r.id); };
+  if (start.fresh) return <><h2>New patient</h2><NewPatientForm d={d} look={LOOK} back={() => fresh(false)} done={(id) => fresh(false, id)} /></>;
   return (
     <>
       <h2>Book a visit</h2>
@@ -295,11 +305,11 @@ function BookPanel({ d, start, close }: { d: Desk; start: { who?: Id; doctor?: I
         {who ? <motion.button key="picked" className="picked" initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} onClick={() => setWho(null)}><Face name={c.patient(d.s, who).name} doctor={doctor} /><b>{c.patient(d.s, who).name}</b><span>Change</span></motion.button>
           : <motion.div key="pick" className="stack" exit={{ opacity: 0 }}><input id="book-who" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name or mobile" aria-label="Name or mobile" autoComplete="off" />
             <div className="picks">{list.map((p) => <button key={p.id} onClick={() => setWho(p.id)}><Face name={p.name} /><b>{p.name}</b></button>)}</div>
-            {q.trim().length > 2 && list.length === 0 && <><label>Mobile for {q}<input id="book-mobile" inputMode="numeric" value={mobile} onChange={(e) => setMobile(e.target.value)} /></label><button className="btn" disabled={mobile.replace(/\D/g, "").length !== 10} onClick={add}>Add {q} as a new patient</button></>}
+            <button className="btn ghost" onClick={() => fresh(true)}><Icon n="plus" size={20} />New patient</button>
           </motion.div>}
       </AnimatePresence>
-      <h3>Treatment</h3><div className="chips">{c.SERVICES.map((x) => <button key={x.id} aria-pressed={service === x.id} onClick={() => setService(x.id)}>{x.name}</button>)}</div>
-      <h3>Doctor</h3><div className="chips">{c.DOCTORS.map((x) => <button key={x.id} aria-pressed={doctor === x.id} onClick={() => setDoctor(x.id)}>{x.short}</button>)}</div>
+      <h3>Treatment</h3><div className="chips">{c.SERVICES.filter((x) => d.doctors.some((y) => y.does.includes(x.id) && (!p || (y.id === c.TENANT) === c.tenantPatient(p)))).map((x) => <button key={x.id} aria-pressed={service === x.id} onClick={() => setService(x.id)}>{x.name}</button>)}</div>
+      <h3>Doctor</h3><div className="chips">{docs.map((x) => <button key={x.id} aria-pressed={doctor === x.id} onClick={() => setDoctor(x.id)}>{x.short}</button>)}</div>
       <h3>Day</h3><div className="days">{days.map((x) => <button key={x} aria-pressed={x === date} onClick={() => setDate(x)}>{x === date && <motion.i layoutId="bookday" className="blob" />}<span>{x === TODAY ? "Today" : weekday(x).slice(0, 3)}</span><b>{x.slice(8)}</b></button>)}</div>
       {who && service && <><h3>Time</h3>
         {why && <motion.p className="warn" role="alert" key={why} initial={{ x: 0 }} animate={{ x: [0, -8, 8, -5, 0] }}>{why} {near.length ? "Close by:" : ""}</motion.p>}
@@ -317,8 +327,8 @@ function VisitPanel({ d, open, id, close }: Props & { id: Id; close: () => void 
   const p = c.patient(d.s, a.patient);
   const live = a.status === "booked" || a.status === "arrived";
   const pack = d.s.packs.find((k) => k.id === a.pack);
-  const st = c.nextStep(a);
-  const free = moving ? c.freeTimes(d.s, { patient: a.patient, service: a.service, doctor: a.doctor, room: a.room, date }, a.id) : [];
+  const st = c.nextStep(d.s, a, d.me);
+  const free = moving ? d.free({ patient: a.patient, service: a.service, doctor: a.doctor, room: a.room, date }, a.id) : [];
   const days = Array.from({ length: 6 }, (_, i) => addDays(TODAY, i)).filter((x) => weekday(x) !== "Sunday");
   return (
     <>
@@ -329,10 +339,10 @@ function VisitPanel({ d, open, id, close }: Props & { id: Id; close: () => void 
       {moving ? <><div className="days">{days.map((x) => <button key={x} aria-pressed={x === date} onClick={() => setDate(x)}>{x === date && <motion.i layoutId="mday" className="blob" />}<span>{x === TODAY ? "Today" : weekday(x).slice(0, 3)}</span><b>{x.slice(8)}</b></button>)}</div>
         <div className="chips">{free.map((t) => <button key={t} onClick={() => { if (d.act((s, r) => c.move(s, a.id, { date, start: t }, r))) close(); }}>{clock(t)}</button>)}</div>{free.length === 0 && <p className="hush">Nothing is free that day.</p>}</>
         : <div className="stack">
-          {st && <button className="btn" onClick={() => { if (d.act((s, r) => c.step(s, a.id, r))) close(); }}>{st}</button>}
+          {st ? <button className="btn" onClick={() => { if (st.ask) open({ kind: st.ask, id: a.id }); else if (d.act((s, r) => c.step(s, a.id, r))) close(); }}>{st.word}</button> : a.date === TODAY && (a.status === "arrived" || a.status === "inroom") && <p className="hush">{c.doctorName(a.doctor)} {a.status === "arrived" ? "starts" : "finishes"} this visit.</p>}
           {live && a.date >= TODAY && <button className="btn ghost" onClick={() => setMoving(true)}>Move to another time</button>}
           <button className="btn ghost" onClick={() => open({ kind: "person", id: p.id })}>Open patient</button>
-          {live && a.date >= TODAY && <div className="two">{a.date === TODAY && <button className="btn ghost" onClick={() => { if (d.act((s, r) => c.close(s, a.id, "noshow", r))) close(); }}>Did not come</button>}<button className="btn ghost" onClick={() => { if (d.act((s, r) => c.close(s, a.id, "cancelled", r))) close(); }}>Cancel visit</button></div>}
+          {live && a.date >= TODAY && <div className="two">{a.status === "booked" && c.late(a) && <button className="btn ghost" onClick={() => { if (d.act((s, r) => c.close(s, a.id, "noshow", r))) close(); }}>Did not come</button>}<button className="btn ghost" onClick={() => { if (d.act((s, r) => c.close(s, a.id, "cancelled", r))) close(); }}>Cancel visit</button></div>}
         </div>}
     </>
   );
@@ -359,23 +369,24 @@ function People({ d, open }: Props) {
   const list = [...d.s.patients].sort((a, b) => Number(inside.has(b.id)) - Number(inside.has(a.id)) || a.name.localeCompare(b.name));
   return <div className="crowd" data-part="Patients">{list.map((p, i) => { const a = inside.get(p.id); const due = c.can(d.role, "money") ? c.dueOf(d.s, p.id) : 0; return (
     <motion.button key={p.id} className={a ? `person here ${tone(a.doctor)}` : "person"} initial={{ opacity: 0, scale: 0.6, y: 30 }} animate={{ opacity: 1, scale: 1, y: 0 }} transition={{ ...springy, delay: Math.min(i * 0.022, 0.5) }} whileHover={{ y: -6 }} whileTap={{ scale: 0.95 }} onClick={() => open({ kind: "person", id: p.id })}>
-      <span className="face">{initials(p.name)}</span><b>{p.name}</b><span>{a ? (a.status === "inroom" ? "In the clinic, in room" : "In the clinic, waiting") : p.concern}</span>{due > 0 && <em>{inr(due)} due</em>}</motion.button>); })}</div>;
+      <span className="face">{initials(p.name)}</span><b>{p.name}</b><span>{a ? (a.status === "inroom" ? "In the clinic, in room" : "In the clinic, waiting") : p.concern || p.mobile}</span>{due > 0 && <em>{inr(due)} due</em>}</motion.button>); })}</div>;
 }
 function PersonPanel({ d, open, id }: Props & { id: Id }) {
   const p = c.patient(d.s, id);
   const bill = c.openBills(d.s).find((i) => i.patient === id);
-  const story = c.story(d.s, id, d.role);
+  const story = c.story(d.s, id, d.me);
   return (
     <>
       <motion.span className="face xl" initial={{ scale: 0.3, rotate: -20 }} animate={{ scale: 1, rotate: 0 }}>{initials(p.name)}</motion.span>
-      <h2>{p.name}</h2><p>{p.age ? `${p.age} years, ` : ""}{p.no}, {p.mobile}<br />{p.concern}{p.guardian ? `. Guardian: ${p.guardian}` : ""}</p>
+      <h2>{p.name}</h2><p>{p.age ? `${p.age} years, ` : ""}{p.no}, {p.mobile}{p.concern && <><br />{p.concern}</>}{p.guardian && <><br />Guardian: {p.guardian}</>}{c.tenantPatient(p) && d.role !== "tenant" && <><br />Patient of {c.doctorName(c.TENANT)}</>}</p>
       <Allergy s={d.s} id={id} />
       <div className="stack">
-        {c.can(d.role, "clinical") && <button className="btn" onClick={() => open({ kind: "rx", id })}>Write a prescription</button>}
+        {c.writes(d.me, p) && <button className="btn" onClick={() => open({ kind: "rx", id })}>Write a prescription</button>}
         <div className="two"><button className="btn ghost" onClick={() => open({ kind: "book", who: id })}>Book a visit</button>{c.can(d.role, "money") && bill && <button className="btn ghost" onClick={() => open({ kind: "bill", id: bill.id })}>Take {inr(c.due(bill))}</button>}</div>
       </div>
       {c.packsOf(d.s, id).map((k) => <Ring key={k.id} k={k} />)}
       <ol className="story" data-part="Story"><motion.i className="vine" initial={{ scaleY: 0 }} animate={{ scaleY: 1 }} transition={{ duration: 0.9, ease: "easeOut", delay: 0.2 }} />{story.map((m, i) => <motion.li key={m.kind + m.id} className={m.kind} initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} transition={{ ...springy, delay: 0.25 + Math.min(i * 0.06, 0.6) }}><time>{dmy(m.date)}</time><b>{m.title}</b><span>{m.detail}</span></motion.li>)}{story.length === 0 && <li>Nothing yet. This is a new patient.</li>}</ol>
+      <FileLog d={d} id={id} />
     </>
   );
 }
@@ -386,20 +397,21 @@ function RxPanel({ d, id, close }: { d: Desk; id: Id; close: () => void }) {
   const [advice, setAdvice] = useState("");
   const [weeks, setWeeks] = useState(2);
   const [ok, setOk] = useState(false);
-  const items = d.s.items.filter((i) => i.dose);
+  const items = d.s.items.filter((i) => i.dose && c.mayPrescribe(d.me, i));
   const chosen = on.flatMap((x) => items.filter((i) => i.id === x));
   const warn = c.warnings(p, chosen);
   const flip = (x: Id) => { setOk(false); setOn((o) => (o.includes(x) ? o.filter((y) => y !== x) : [...o, x])); };
   return (
     <LayoutGroup>
       <h2>Prescription for {p.name}</h2><Allergy s={d.s} id={id} />
-      {last && on.length === 0 && <button className="btn ghost" onClick={() => { setOn(last.lines.map((l) => l.item)); setAdvice(last.advice); }}>Repeat the last one</button>}
+      {last && on.length === 0 && last.lines.some((l) => items.some((i) => i.id === l.item)) && <button className="btn ghost" onClick={() => { setOn(last.lines.map((l) => l.item)); setAdvice(last.advice); }}>Repeat the last one</button>}
       <div data-part="Lines" className={`paper ${warn.length && !ok ? "alarm" : ""}`}><AnimatePresence initial={false}>{chosen.map((i) => <motion.button layout layoutId={`rx-${i.id}`} key={i.id} className="line" onClick={() => flip(i.id)} aria-label={`Remove ${i.name}`}><b>{i.name}</b><span>{i.dose}</span><Icon n="close" size={18} /></motion.button>)}</AnimatePresence>{chosen.length === 0 && <p>Tap a medicine below. It drops in here.</p>}</div>
       {warn.length > 0 && <motion.div className="warn" role="alert" initial={{ x: 0 }} animate={{ x: [0, -10, 10, -6, 0] }}>{warn.map((w) => <p key={w}>{w}</p>)}<label className="tick"><input id="rx-ok" type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} />I have checked this with the patient</label></motion.div>}
-      {([["Medicine", "Homeopathy"], ["Retail", "Creams and products"]] as [Item["kind"], string][]).map(([k, title]) => <div key={k}><h3>{title}</h3><div className="chips">{items.filter((i) => i.kind === k && !on.includes(i.id)).map((i) => <motion.button layout layoutId={`rx-${i.id}`} key={i.id} onClick={() => flip(i.id)}>{i.name}</motion.button>)}</div></div>)}
+      {([["Medicine", "Homeopathy"], ["Retail", "Creams and products"]] as [Item["kind"], string][]).filter(([k]) => items.some((i) => i.kind === k)).map(([k, title]) => <div key={k}><h3>{title}</h3><div className="chips">{items.filter((i) => i.kind === k && !on.includes(i.id)).map((i) => <motion.button layout layoutId={`rx-${i.id}`} key={i.id} onClick={() => flip(i.id)}>{i.name}</motion.button>)}</div></div>)}
       <label>Advice<textarea id="rx-advice" rows={2} value={advice} onChange={(e) => setAdvice(e.target.value)} /></label>
       <h3>See again on {dmy(addDays(TODAY, weeks * 7))}</h3><div className="chips">{[1, 2, 4].map((w) => <button key={w} aria-pressed={weeks === w} onClick={() => setWeeks(w)}>{plural(w, "week")}</button>)}</div>
-      <button className="btn" disabled={!on.length || (warn.length > 0 && !ok)} onClick={() => { if (d.act((s, r) => c.prescribe(s, id, on, advice, addDays(TODAY, weeks * 7), r))) close(); }}><Icon n="lock" size={20} />Finalise and lock</button>
+      <button className="btn" disabled={!on.length || (warn.length > 0 && !ok)} onClick={() => { if (d.act((s, r) => c.prescribe(s, id, on, advice, addDays(TODAY, weeks * 7), r, ok))) close(); }}><Icon n="lock" size={20} />Finalise and lock</button>
+      <p className="hush">Signed by {c.signature(d.me.id)}.{items.every((i) => i.kind !== "Medicine") ? " Homeopathic medicines need a registered homeopath." : ""}</p>
     </LayoutGroup>
   );
 }
@@ -475,20 +487,23 @@ function Shelf({ d, open }: Props) {
       <Vial i={i} /><b>{i.name}</b><span><Count value={c.usable(i)} /> {i.unit}{c.usable(i) === 1 ? "" : "s"}</span><em className={f[0] ?? "fine"}>{f[0] ? (f[0] === "soon" ? "Expiring soon" : c.FLAG_NAME[f[0]]) : "Good"}</em></motion.button>); })}</div>;
 }
 function ItemPanel({ d, id }: { d: Desk; id: Id }) {
-  const [who, setWho] = useState<Id>("p3");
+  const [who, setWho] = useState<Id>("");
+  const [sure, setSure] = useState("");
   const [qty, setQty] = useState(1);
   const i = d.s.items.find((x) => x.id === id);
   if (!i) return null;
   const next = c.nextBatch(i);
+  const warn = who ? d.warn(i.id, who) : null;
   return (
     <>
       <div className="hero"><Vial i={i} big /><div><h2>{i.name}</h2><p>{plural(c.usable(i), i.unit)} you can use.<br />Order more at {i.reorder}.</p></div></div>
-      <ul className="layers" data-part="Batches"><AnimatePresence initial={false}>{c.byExpiry(i).map((b) => { const dead = c.expired(b.expiry); return <motion.li layout key={b.no} className={dead ? "dead" : b === next ? "next" : ""} exit={{ opacity: 0, y: 60, rotate: 8 }}><span><b>Batch {b.no}</b><span>{dead ? "Expired" : "Expires"} {dmy(b.expiry)}</span></span><strong><Count value={b.qty} /></strong>{dead ? <button className="btn small" onClick={() => d.act((s, r) => c.bin(s, i.id, b.no, r))}>Write off</button> : <em>{b === next ? "Goes first" : "After"}</em>}</motion.li>; })}</AnimatePresence></ul>
+      <ul className="layers" data-part="Batches"><AnimatePresence initial={false}>{c.byExpiry(i).map((b) => { const dead = c.expired(b.expiry); return <motion.li layout key={b.no} className={dead ? "dead" : b === next ? "next" : ""} exit={{ opacity: 0, y: 60, rotate: 8 }}><span><b>Batch {b.no}</b><span>{dead ? "Expired" : "Expires"} {dmy(b.expiry)}</span></span><strong><Count value={b.qty} /></strong>{dead ? (c.can(d.role, "adjust") ? <button className="btn small" onClick={() => { if (sure !== b.no) setSure(b.no); else d.act((s, r) => c.bin(s, i.id, b.no, r)); }}>{sure === b.no ? "Yes, write off" : "Write off"}</button> : <em>Owner writes off</em>) : <em>{b === next ? "Goes first" : "After"}</em>}</motion.li>; })}</AnimatePresence></ul>
       {i.kind === "Consumable" ? <p>Treatments use this up. Finishing a session takes it off by itself.</p> : <>
-        <label>Sell to<select id="sell-who" value={who} onChange={(e) => setWho(e.target.value)}>{[...d.s.patients].sort((a, b) => a.name.localeCompare(b.name)).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+        <label>Sell to<select id="sell-who" value={who} onChange={(e) => setWho(e.target.value)}><option value="">Choose a patient</option>{d.buyers(i.id).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+        {i.kind === "Medicine" && <p className="hush">Only people with a prescription for this from the last 90 days.</p>}
         <div className="qty"><button aria-label="One fewer" disabled={qty < 2} onClick={() => setQty(qty - 1)}>−</button><output>{qty}</output><button aria-label="One more" onClick={() => setQty(qty + 1)}>+</button></div>
-        {c.warnings(c.patient(d.s, who), [i]).map((w) => <p key={w} className="warn" role="alert">{w}</p>)}
-        <button className="btn" onClick={() => { if (d.act((s, r) => c.sell(s, i.id, qty, who, r))) setQty(1); }}>Sell for {inr(i.paise * qty)}</button></>}
+        {warn && <p className="warn" role="alert">{warn}</p>}
+        <button className="btn" disabled={!who || Boolean(warn && !c.can(d.role, "clinical"))} onClick={() => { if (d.act((s, r) => c.sell(s, i.id, qty, who, r))) setQty(1); }}>Sell for {inr(i.paise * qty)}</button></>}
     </>
   );
 }

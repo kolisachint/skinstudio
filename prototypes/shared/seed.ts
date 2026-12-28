@@ -1,13 +1,21 @@
-import type { Appt, Block, Clinic, Doctor, Invoice, Item, Machine, Mode, Pack, Patient, Room, Service } from "./types";
+import type { Appt, Block, Clinic, Doctor, Invoice, Item, Machine, Mode, Pack, Patient, Room, Service, User } from "./types";
 import { addDays, TODAY, weekday } from "./format";
 
 // Every person, number and price here is invented for the demo.
 
 export const DOCTORS: Doctor[] = [
-  { id: "an", name: "Dr. Ananya Deshmukh", short: "Dr. Ananya", title: "Owner doctor", from: 600, to: 1140 },
-  { id: "ro", name: "Dr. Rohan Kulkarni", short: "Dr. Rohan", title: "Assistant doctor", from: 600, to: 1140 },
-  { id: "me", name: "Dr. Meera Joshi", short: "Dr. Meera", title: "Tenant doctor", from: 960, to: 1140 },
+  { id: "an", name: "Dr. Ananya Deshmukh", short: "Dr. Ananya", title: "Owner doctor", qual: "BHMS", reg: "DEMO-H-101", does: ["consult", "homeo"], off: ["Sunday"], from: 600, to: 1140 },
+  { id: "ro", name: "Dr. Rohan Kulkarni", short: "Dr. Rohan", title: "Assistant doctor", qual: "MD Dermatology", reg: "DEMO-M-202", does: ["consult", "lhr", "yagt", "hydraf", "hifut", "prp"], off: ["Thursday", "Sunday"], from: 600, to: 1140 },
+  { id: "me", name: "Dr. Meera Joshi", short: "Dr. Meera", title: "Tenant doctor", qual: "MD Dermatology", reg: "DEMO-M-303", does: ["consult"], off: ["Monday", "Wednesday", "Sunday"], from: 660, to: 1140 },
 ];
+export const USERS: User[] = [
+  { id: "an", name: "Dr. Ananya", role: "owner", job: "Owner" },
+  { id: "ro", name: "Dr. Rohan", role: "doctor", job: "Doctor" },
+  { id: "me", name: "Dr. Meera", role: "tenant", job: "Tenant doctor" },
+  { id: "ka", name: "Kavita", role: "reception", job: "Reception" },
+];
+/** The tenant doctor rents a room and keeps a separate list of patients. */
+export const TENANT = "me";
 export const ROOMS: Room[] = [
   { id: "r1", name: "Consult room" },
   { id: "r2", name: "Laser room" },
@@ -55,12 +63,13 @@ const people: [string, number, "F" | "M", string, string, string[]?][] = [
   ["Meenal Gokhale", 61, "F", "Dry skin", "Existing client"],
   ["Zoya Khan", 25, "F", "Dark circles", "WhatsApp"],
   ["Prasad Lele", 47, "M", "Warts", "Tenant doctor"],
-  ["Isha Bapat", 39, "F", "Pigmentation", "Existing client"],
+  ["Isha Bapat", 39, "F", "Pigmentation", "Tenant doctor"],
 ];
 const PATIENTS: Patient[] = people.map(([name, age, gender, concern, source, allergies], i) => ({
   id: `p${i + 1}`, no: `SS-${String(i + 1).padStart(4, "0")}`, name, age, gender,
   mobile: `00000 ${String(i + 1).padStart(5, "0")}`, allergies: allergies ?? [], concern, source,
   since: addDays(TODAY, -(20 + ((i * 37) % 400))),
+  consents: ["p9", "p16"].includes(`p${i + 1}`) ? [] : ["lhr", "yagt", "hydraf", "hifut", "prp"], offers: i % 3 === 0,
   ...(age < 18 ? { guardian: "Sandhya Mane (mother), consent signed" } : {}),
 }));
 
@@ -118,16 +127,20 @@ export function makeSeed(): Clinic {
   const rand = (max: number) => { r = (r * 16_807) % 2_147_483_647; return r % max; };
   const plan = ["consult", "lhr", "homeo", "hydraf", "yagt", "prp", "consult"];
   let turn = 0;
+  const own = ["p19", "p24", "p25"]; // the tenant doctor's patients
   for (let k = -7; k <= 7; k++) {
     const date = d(k);
     if (k === 0 || weekday(date) === "Sunday") continue;
     plan.forEach((sid, i) => {
       const s = svc(sid);
       const tenant = sid === "consult" && i === 6;
-      const doctor = tenant ? "me" : i % 2 === 0 ? "an" : "ro";
+      const doctor = tenant ? TENANT : sid === "consult" || sid === "homeo" ? "an" : "ro";
       const room = tenant ? "r4" : s.rooms[0] ?? "r1";
-      const patient = `p${1 + ((turn++ * 7) % 25)}`;
-      const from = tenant ? 960 : 600;
+      let patient = `p${1 + ((turn++ * 7) % 25)}`;
+      if (tenant) patient = own[Math.abs(k) % 3] ?? "p19";
+      else if (own.includes(patient)) patient = `p${1 + ((turn * 5) % 18)}`;
+      if (DOCTORS.find((x) => x.id === doctor)?.off.includes(weekday(date))) return;
+      const from = tenant ? 660 : 600;
       for (let start = from + rand(4) * 30; start + s.mins <= 1140; start += 15) {
         const busy = appts.some((a) => a.date === date && overlap(a.start, a.mins, start, s.mins) &&
           (a.doctor === doctor || a.room === room || a.patient === patient || (s.machine !== undefined && a.machine === s.machine)))
@@ -136,12 +149,12 @@ export function makeSeed(): Clinic {
         const roll = rand(20);
         const status = k > 0 ? "booked" : roll === 0 ? "noshow" : roll === 1 ? "cancelled" : "done";
         const a: Appt = { id: `a${appts.length + 1}`, patient, doctor, room, service: sid, date, start, mins: s.mins, status, ...(s.machine ? { machine: s.machine } : {}) };
-        if (status === "done") {
+        if (status === "done" && !tenant) {
           const part = rand(9) === 0;
           const modes: Mode[] = ["UPI", "UPI", "Cash", "Card"];
           a.invoice = bill(patient, date, s.name, s.paise, part ? Math.round(s.paise / 200_000) * 100_000 : s.paise, modes[rand(4)] ?? "UPI", start + s.mins + 5);
-          a.note = "Tolerated well. No adverse reaction.";
         }
+        if (status === "done") { a.note = s.uses.length ? "No reaction seen." : "Reviewed. Plan unchanged."; a.by = doctor; }
         appts.push(a);
         break;
       }
@@ -155,20 +168,21 @@ export function makeSeed(): Clinic {
     ["p2", "ro", "r2", "lhr", 600, "done", "k2"],
     ["p3", "an", "r1", "homeo", 620, "done"],
     ["p4", "ro", "r3", "hydraf", 645, "done"],
-    ["p20", "an", "r1", "consult", 645, "noshow"],
+    ["p20", "an", "r1", "consult", 645, "booked"],
     ["p6", "an", "r1", "consult", 680, "inroom"],
     ["p5", "ro", "r3", "hifut", 690, "inroom"],
     ["p7", "an", "r1", "homeo", 700, "arrived"],
-    ["p8", "an", "r2", "lhr", 720, "arrived", "k1"],
-    ["p9", "ro", "r3", "hydraf", 765, "booked"],
+    ["p8", "ro", "r2", "lhr", 750, "arrived", "k1"],
+    ["p9", "ro", "r3", "hydraf", 795, "booked"],
     ["p10", "an", "r1", "consult", 780, "booked"],
     ["p14", "ro", "r2", "lhr", 870, "booked"],
-    ["p11", "an", "r3", "prp", 900, "booked"],
-    ["p16", "ro", "r2", "yagt", 960, "booked"],
-    ["p19", "me", "r4", "consult", 960, "booked"],
-    ["p24", "me", "r4", "consult", 990, "booked"],
+    ["p11", "ro", "r3", "prp", 915, "booked"],
+    ["p16", "ro", "r2", "yagt", 975, "booked"],
+    ["p19", "me", "r4", "consult", 690, "inroom"],
+    ["p24", "me", "r4", "consult", 720, "arrived"],
     ["p12", "ro", "r3", "hydraf", 1020, "booked", "k3"],
     ["p13", "an", "r1", "homeo", 1050, "booked"],
+    ["p25", "me", "r4", "consult", 960, "booked"],
   ];
   day.forEach(([patient, doctor, room, service, start, status, pack], i) => {
     const s = svc(service);
@@ -183,7 +197,7 @@ export function makeSeed(): Clinic {
   today("t3").invoice = bill("p3", TODAY, "Homeopathy follow-up", 60_000, 0, "UPI", 642);
   today("t4").invoice = bill("p4", TODAY, "Hydrafacial", 450_000, 200_000, "Card", 692);
   packs[0]?.used.push("t2");
-  for (const id of ["t1", "t2", "t3", "t4"]) today(id).note = "Tolerated well. No adverse reaction.";
+  for (const [id, by, note] of [["t1", "an", "New patient. Photos and history taken."], ["t2", "ro", "No reaction seen."], ["t3", "an", "Itching is less. Same medicine again."], ["t4", "ro", "Mild redness, settled in the clinic."]] as const) { today(id).note = note; today(id).by = by; }
 
   return {
     patients: PATIENTS.map((p) => ({ ...p })), appts, blocks, packs, invoices,
@@ -193,13 +207,14 @@ export function makeSeed(): Clinic {
       { id: "rx2", patient: "p3", doctor: "an", date: TODAY, version: 1, lines: [{ item: "graph", name: "Graphites 200C", dose: "4 pills, twice a day, 14 days" }], advice: "Cotton clothes only on the affected area.", follow: d(14) },
       { id: "rx3", patient: "p6", doctor: "an", date: d(-30), version: 1, lines: [{ item: "spf", name: "Sunscreen SPF 50", dose: "Two fingers' length, every morning, daily" }], advice: "Do not pick at spots.", follow: TODAY },
       { id: "rx4", patient: "p13", doctor: "an", date: d(-28), version: 1, lines: [{ item: "thuja", name: "Thuja 30C drops", dose: "5 drops in water, twice a day, 14 days" }], advice: "Wear a wide hat outdoors.", follow: TODAY },
+      { id: "rx5", patient: "p24", doctor: "me", date: d(-7), version: 1, lines: [{ item: "moist", name: "Barrier moisturiser", dose: "Thin layer, twice a day, 30 days" }], advice: "Keep the area dry.", follow: TODAY },
     ],
     follows: [
       { id: "f1", patient: "p17", why: "30 days after HIFU", date: TODAY, done: false },
       { id: "f2", patient: "p23", why: "7 days after Hydrafacial", date: TODAY, done: false },
       { id: "f3", patient: "p12", why: "Package expires in 12 days", date: TODAY, done: false },
     ],
-    log: [{ date: TODAY, time: 600, who: "owner", what: "Signed in" }],
+    log: [{ date: TODAY, time: 600, who: "an", what: "Signed in" }],
     stock: [], nextInvoice: n,
   };
 }

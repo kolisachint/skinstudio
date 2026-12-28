@@ -4,9 +4,9 @@ One self-contained HTML file per design, built by `bun run pages`.
 
 | Design | File | Page |
 |---|---|---|
-| Simple | `skinstudio-simple-v1.html` | https://claude.ai/artifact/PcPx8Z4tUYrrD8qj7oxUbr |
-| Animated | `skinstudio-animated-v1.html` | https://claude.ai/artifact/PWG4RRHMksnCAJxyXenXPg |
-| Professional | `skinstudio-professional-v1.html` | https://claude.ai/artifact/JCLDUv3wPcfnEG8kRUjBUe |
+| Simple | `skinstudio-simple-v2.html` | https://claude.ai/artifact/PcPx8Z4tUYrrD8qj7oxUbr |
+| Animated | `skinstudio-animated-v2.html` | https://claude.ai/artifact/PWG4RRHMksnCAJxyXenXPg |
+| Professional | `skinstudio-professional-v2.html` | https://claude.ai/artifact/JCLDUv3wPcfnEG8kRUjBUe |
 
 The pages open only for their owner until the owner shares them.
 
@@ -14,6 +14,8 @@ The pages open only for their owner until the owner shares them.
 
 Quote the design, the screen, the device and the theme: "Animated / Take payment, iPhone, dark". Labels in the top bar puts a name on each part of a screen.
 
-Screens: Today, Visit, Diary, Book a visit, Patients, Patient, Prescription, Money, Take payment, Stock, Stock item. Add the name to the address to open one, for example `#pay`.
+Choose a person at the top to see that person's app. Screens they do not have are grey.
 
-For scripts: `skinstudioProto.shot("pay")`. An unknown name returns the list.
+Screens: Today, Visit, Get consent, Finish visit, Diary, Book a visit, New patient, Patients, Patient, Prescription, Money, Take payment, Stock, Stock item. Add the name to the address to open one, for example `#pay`.
+
+For scripts: `skinstudioProto.shot("pay")` and `skinstudioProto.sign("ro")`, with `an`, `ro`, `me` or `ka`. An unknown name returns the list.

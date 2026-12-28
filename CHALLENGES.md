@@ -35,7 +35,7 @@ Each point names what the spec asks and what I suggest in its place. Nothing her
 ## 6. Staff should not type a bill after a session
 
 - Spec: Treatment record, package, stock and invoice are four modules.
-- Instead: Finish does the four jobs at once: takes one session off the package or makes the bill, uses up the consumables, and adds the 7 and 30 day follow-ups.
+- Instead: Finish does the four jobs at once: takes one session off the package or makes the bill, uses up the consumables, and adds the 7 and 30 day follow-ups. The doctor first says how the skin reacted, because software must not write that.
 - Status: Works in all three
 
 ## 7. Refusing a double booking is too late
@@ -47,7 +47,7 @@ Each point names what the spec asks and what I suggest in its place. Nothing her
 ## 8. Too many confirmations train people to click Yes
 
 - Spec: Confirm before irreversible actions.
-- Instead: Give everyday steps an Undo for a few seconds. Ask first only for the few things that cannot come back, like a refund. Cancelling a bill always asks for a reason.
+- Instead: Give everyday steps, like check in, an Undo for a few seconds. Payments, final prescriptions and finished visits have no Undo, because the record must stay. Cancelling a bill always asks for a reason.
 - Status: Works in all three
 
 ## 9. Fourteen modules in one go is slow to trust
@@ -62,7 +62,19 @@ Each point names what the spec asks and what I suggest in its place. Nothing her
 - Instead: Treat a membership as a package that renews each month, and a tenant referral as a lead with an offer. Staff learn two things in place of four.
 - Status: Full build
 
-## 11. Bun 1.5 AOT: right choice, with a way back
+## 11. Referral offers and samples may break the advertising rules
+
+- Spec: Record the offer claimed and the sample given for each tenant referral.
+- Instead: Record only who sent the patient. The medical commission's guidelines of October 2026 bar discounts, free procedures and referral benefits.
+- Status: Your decision
+
+## 12. One doctor login for all doctors hides who did what
+
+- Spec: Provide one demo login per role.
+- Instead: Give each person a login. The record, the prescription and the undo all follow the person.
+- Status: Works in all three
+
+## 13. Bun 1.5 AOT: right choice, with a way back
 
 - Spec: You asked for Bun 1.5 AOT. The spec says Vite, Node, Express and Prisma.
 - Instead: I followed you. Bun calls this compiler experimental, so the normal Bun build stays one flag away. It compiles the server only, so screens do not get faster. Bun's own SQLite worked in a small compiled test, so I suggest it in place of Prisma, which I have not tested.

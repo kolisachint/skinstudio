@@ -2,9 +2,9 @@ import home from "./prototypes/index.html";
 import simpleApp from "./prototypes/simple/index.html";
 import animatedApp from "./prototypes/animated/index.html";
 import professionalApp from "./prototypes/professional/index.html";
-import simple from "./docs/design/prototype/skinstudio-simple-v1.html" with { type: "text" };
-import animated from "./docs/design/prototype/skinstudio-animated-v1.html" with { type: "text" };
-import professional from "./docs/design/prototype/skinstudio-professional-v1.html" with { type: "text" };
+import simple from "./docs/design/prototype/skinstudio-simple-v2.html" with { type: "text" };
+import animated from "./docs/design/prototype/skinstudio-animated-v2.html" with { type: "text" };
+import professional from "./docs/design/prototype/skinstudio-professional-v2.html" with { type: "text" };
 
 // /simple shows the viewer with frames. /simple/app is the bare app, for a real tablet or phone.
 // Demo data lives in the browser tab, so a reload starts again.

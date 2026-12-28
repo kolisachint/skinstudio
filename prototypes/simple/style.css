@@ -77,9 +77,10 @@ main{padding-bottom:130px}
 .qty{display:flex;gap:16px;align-items:center;font-size:26px;font-weight:700}.qty button{width:60px;height:60px;border-radius:50%;background:var(--tint)}.qty output{min-width:36px;text-align:center}
 .about{display:grid;gap:14px}.about li{display:flex;gap:10px;padding:5px 0}.about li .icon{margin-top:4px}
 .toasts{position:fixed;z-index:60;left:0;right:0;top:12px;display:grid;justify-items:center;pointer-events:none;padding:0 12px}.toast{pointer-events:auto;display:flex;align-items:center;gap:12px;background:var(--ink);color:var(--bg);border-radius:22px;padding:8px 10px 8px 18px;font-weight:600;max-width:560px}.toast.bad{background:var(--hot)}.toast button{background:var(--bg);color:var(--ink);border-radius:16px;padding:0 18px;font-weight:700;flex:none}
+.tags:empty{display:none}.sheet .form{max-width:none}.sheet .form h2{margin:0;padding-right:48px}.form h3{margin:0}.filelog{margin-top:18px;color:var(--soft);font-size:16px}.filelog summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600;color:inherit}.filelog ul{list-style:none;padding:0;margin:0}.filelog li{padding:5px 0}.filelog b{font-weight:650}
 @media(max-width:820px){.now{grid-template-columns:1fr;border-radius:0 0 32px 32px}.stage{min-height:0}}
 @media(max-width:600px){
-header{flex-wrap:wrap;gap:10px 14px;padding-block:10px}.brand{flex:1}.find{order:3;flex-basis:100%}.role select{min-height:44px}
+header{flex-wrap:wrap;gap:10px 14px;padding-block:10px}.brand{flex:none}.find{order:3;flex-basis:100%}.role{flex:1 1 0;min-width:150px;max-width:210px;margin-left:auto}.role select{min-height:44px;width:100%;text-overflow:ellipsis}
 .dock{left:8px;right:8px;translate:none}.dock button{flex:1;width:auto}.dock button{font-size:13px}
 .card-now .big{width:100%}.card-now .link{margin-inline:auto}.card-now h1{font-size:clamp(46px,15vw,66px)}
 .list.wide,.booking,.person{padding:24px 16px}.who{gap:14px}.face.xl{width:64px;height:64px;font-size:22px}.chips{grid-template-columns:repeat(2,minmax(0,1fr))}.chips button{padding:12px 14px}.person .acts .big,.head .big{width:100%}.till li{grid-template-columns:100px 1fr 72px}

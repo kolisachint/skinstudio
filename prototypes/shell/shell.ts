@@ -1,6 +1,8 @@
-import { SCREENS } from "../shared/stage";
+import { allowed, type Screen, SCREENS } from "../shared/stage";
+import { USERS } from "../shared/seed";
 import { LATER } from "../shared/about";
 import { CHALLENGES, SHEETS } from "./notes";
+import { ACCESS, ACCESS_NOTE, CHOICES, RULES } from "./rules";
 
 // The viewer: the same live app in a desktop and an iPhone frame, in light and dark, with a name for every screen.
 
@@ -18,8 +20,8 @@ const STATUS: Record<string, Record<Theme, [string, string, string]>> = {
   animated: { light: ["#ffe6e6", "#2b0f2e", "#fff1f1"], dark: ["#28102b", "#fff1f1", "#fff1f1"] },
   professional: { light: ["#ffffff", "#15152e", "#ffffff"], dark: ["#11122a", "#eeeefb", "#eeeefb"] },
 };
-const ui = { view: "auto", theme: "system", screen: "today", labels: false, notes: false };
-interface Frame { device: Device; theme: Theme; el: HTMLElement; fit: HTMLElement; box: HTMLElement; frame: HTMLIFrameElement; at: string }
+const ui = { view: "auto", theme: "system", screen: "today", user: "an", labels: false, notes: false };
+interface Frame { device: Device; theme: Theme; el: HTMLElement; fit: HTMLElement; box: HTMLElement; frame: HTMLIFrameElement; at: string; user: string }
 let frames: Frame[] = [];
 
 const system = (): Theme => {
@@ -28,6 +30,8 @@ const system = (): Theme => {
 };
 const themes = (): Theme[] => (ui.theme === "both" ? ["light", "dark"] : [ui.theme === "system" ? system() : (ui.theme as Theme)]);
 const narrow = () => innerWidth <= 820;
+const person = (id: string) => USERS.find((u) => u.id === id) ?? USERS[0]!;
+const has = (key: string, id = ui.user) => allowed(person(id).role, key as Screen);
 const label = (key: string) => SCREENS.find((s) => s[0] === key)?.[1] ?? key;
 function devices(): Device[] {
   if (ui.view === "both") return ["desktop", "iphone"];
@@ -39,7 +43,7 @@ const text = (id: string) => $(id).textContent ?? "";
 const page = (theme: Theme, device: Device) => `<!DOCTYPE html><html lang="en-IN" data-theme="${theme}" data-device="${device}"><head><meta charset="utf-8"><title>${sheet.name}</title><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="${FONTS}" media="print" onload="this.media='all'"><style>${text("app-css")}</style></head><body><div id="root"></div><script type="module">${text("app-js")}<\/script></body></html>`;
 
 function tell(f: Frame, more: object = {}) {
-  f.frame.contentWindow?.postMessage({ ss: "set", theme: f.theme, device: f.device, labels: ui.labels, ...more }, "*");
+  f.frame.contentWindow?.postMessage({ ss: "set", theme: f.theme, device: f.device, labels: ui.labels, user: f.user, ...more }, "*");
 }
 function make(device: Device, theme: Theme): Frame {
   const el = document.createElement("div");
@@ -55,11 +59,11 @@ function make(device: Device, theme: Theme): Frame {
   frame.title = `${sheet.name}, ${device}, ${theme}`;
   frame.srcdoc = page(theme, device);
   box.append(frame);
-  return { device, theme, el, fit, box, frame, at: ui.screen };
+  return { device, theme, el, fit, box, frame, at: ui.screen, user: ui.user };
 }
 function name(f: Frame) {
   const p = f.el.querySelector("p");
-  if (p) p.innerHTML = `<b>${sheet.name} / ${label(f.at)}</b>, ${f.device === "iphone" ? "iPhone" : "desktop"}, ${f.theme}`;
+  if (p) p.innerHTML = `<b>${sheet.name} / ${label(f.at)}</b>, ${person(f.user).name}, ${f.device === "iphone" ? "iPhone" : "desktop"}, ${f.theme}`;
 }
 /** Keeps frames that are still wanted, so a change of view does not lose what you did in them. */
 function build() {
@@ -112,20 +116,27 @@ function paint() {
   document.querySelectorAll<HTMLElement>("[data-theme-set]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset["themeSet"] === ui.theme)));
   $<HTMLSelectElement>("view-pick").value = ui.view;
   $<HTMLSelectElement>("theme-pick").value = ui.theme;
+  $<HTMLSelectElement>("user").value = ui.user;
+  for (const o of $<HTMLSelectElement>("screen").options) o.disabled = !has(o.value);
   $<HTMLSelectElement>("screen").value = ui.screen;
   $("labels").setAttribute("aria-pressed", String(ui.labels));
   $("open-notes").setAttribute("aria-pressed", String(ui.notes));
   $("notes").hidden = !ui.notes;
-  document.querySelectorAll<HTMLElement>("[data-go]").forEach((b) => b.setAttribute("aria-current", String(b.dataset["go"] === ui.screen)));
+  document.querySelectorAll<HTMLElement>("[data-go]").forEach((b) => { b.setAttribute("aria-current", String(b.dataset["go"] === ui.screen)); (b as HTMLButtonElement).disabled = !has(b.dataset["go"] ?? ""); });
 }
 function go(screen: string) {
+  if (!has(screen)) screen = "today";
   ui.screen = screen;
-  for (const f of frames) { f.at = screen; tell(f, { screen }); }
+  for (const f of frames) { f.at = screen; f.user = ui.user; tell(f, { screen }); }
   try { history.replaceState(null, "", `#${screen}`); } catch { /* the page still works without a link to the screen */ }
   if (narrow()) ui.notes = false;
   paint();
 }
 
+/** Signs the same person in on every frame. A page that person does not have falls back to Today. */
+function sign(id: string) { ui.user = person(id).id; go(ui.screen); }
+
+$("user").innerHTML = USERS.map((u) => `<option value="${u.id}">${u.job}, ${u.name}</option>`).join("");
 $("view").innerHTML = VIEWS.map(([k, t]) => `<button data-view="${k}">${t}</button>`).join("");
 $("view-pick").innerHTML = VIEWS.map(([k, t]) => `<option value="${k}">${t}</option>`).join("");
 $("theme").innerHTML = THEMES.map(([k, t]) => `<button data-theme-set="${k}">${t}</button>`).join("");
@@ -136,6 +147,10 @@ $("notes").innerHTML = `
 <h2>Screens</h2><p class="soft">Quote a name to ask for a change, like “${sheet.name} / Take payment, iPhone, dark”. Labels adds a name to each part: ${sheet.parts}.</p>
 <ol class="names">${SCREENS.map(([k, t]) => `<li><button data-go="${k}">${t}</button></li>`).join("")}</ol>
 <h2>Try this</h2><ol>${sheet.tries.map((t) => `<li>${t}</li>`).join("")}</ol>
+<h2>Who sees what</h2><p class="soft">Choose a person at the top. Each frame then shows that person's app. ${ACCESS_NOTE}</p>
+<table class="who"><thead><tr><th></th>${USERS.map((u) => `<th>${u.job}</th>`).join("")}</tr></thead><tbody>${ACCESS.map(([k, ...v]) => `<tr><th>${k}</th>${v.map((x) => `<td>${x}</td>`).join("")}</tr>`).join("")}</tbody></table>
+<h2>Rules that changed the design</h2>${RULES.map((x) => `<h3>${x.rule}</h3><p class="soft">${x.status}</p><p>${x.here}</p>`).join("")}<p class="soft">Product check, not legal advice. Sources are in docs/RULES.md in the repository.</p>
+<h2>Your decisions</h2><ol>${CHOICES.map((x) => `<li><b>${x.q}</b> ${x.now}</li>`).join("")}</ol>
 <h2>What to change in the spec</h2>${CHALLENGES.map((c, i) => `<h3>${i + 1}. ${c.title}</h3><p class="soft">Asked: ${c.spec}</p><p>${c.instead}</p><p class="here">${c.here}</p>`).join("")}
 <h2>What is not here yet</h2><p>${LATER}</p><p>All people, numbers and prices are invented. Each frame keeps its own demo data. A reload starts again.</p>`;
 
@@ -147,19 +162,22 @@ document.addEventListener("click", (e) => {
   else if (t.dataset["go"]) go(t.dataset["go"]);
   else if (t.id === "back" || t.id === "next") {
     const i = SCREENS.findIndex((s) => s[0] === ui.screen), n = SCREENS.length;
-    go(SCREENS[(i + (t.id === "next" ? 1 : n - 1)) % n]![0]);
+    let k = i;
+    do k = (k + (t.id === "next" ? 1 : n - 1)) % n; while (!has(SCREENS[k]![0]));
+    go(SCREENS[k]![0]);
   } else if (t.id === "labels") { ui.labels = !ui.labels; frames.forEach((f) => tell(f)); paint(); }
   else if (t.id === "open-notes") { ui.notes = !ui.notes; paint(); paint(); }
 });
 $("view-pick").addEventListener("change", (e) => { ui.view = (e.target as HTMLSelectElement).value; build(); });
 $("theme-pick").addEventListener("change", (e) => { ui.theme = (e.target as HTMLSelectElement).value; build(); });
+$("user").addEventListener("change", (e) => sign((e.target as HTMLSelectElement).value));
 $("screen").addEventListener("change", (e) => go((e.target as HTMLSelectElement).value));
 window.addEventListener("message", (e) => {
   const f = frames.find((x) => x.frame.contentWindow === e.source);
   if (!f) return;
-  const m = e.data as { ss?: string; screen?: string };
+  const m = e.data as { ss?: string; screen?: string; user?: string };
   if (m?.ss === "ready") tell(f, { screen: f.at });
-  else if (m?.ss === "at" && SCREENS.some((s) => s[0] === m.screen)) { f.at = m.screen!; if (frames.length === 1) { ui.screen = f.at; } paint(); }
+  else if (m?.ss === "at" && SCREENS.some((s) => s[0] === m.screen)) { f.at = m.screen!; if (m.user) f.user = person(m.user).id; if (frames.length === 1) { ui.screen = f.at; ui.user = f.user; } paint(); }
 });
 let was = innerWidth;
 window.addEventListener("resize", () => { if ((was <= 820) !== narrow()) build(); else paint(); was = innerWidth; });
@@ -169,4 +187,4 @@ const read = () => { const k = location.hash.slice(1); if (SCREENS.some((s) => s
 window.addEventListener("hashchange", read);
 { const k = location.hash.slice(1); if (SCREENS.some((s) => s[0] === k)) ui.screen = k; }
 build();
-(window as unknown as { skinstudioProto: object }).skinstudioProto = { ui, shot: (s: string) => (SCREENS.some((x) => x[0] === s) ? (go(s), true) : SCREENS.map((x) => x[0])) };
+(window as unknown as { skinstudioProto: object }).skinstudioProto = { ui, sign, shot: (s: string) => (SCREENS.some((x) => x[0] === s) ? (go(s), true) : SCREENS.map((x) => x[0])) };

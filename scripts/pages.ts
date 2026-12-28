@@ -1,6 +1,8 @@
 // Builds each prototype into one self-contained HTML file: the viewer, and the live app inside it.
 import { mkdir } from "node:fs/promises";
 import { CHALLENGES, SHEETS } from "../prototypes/shell/notes";
+import { ACCESS, ACCESS_NOTE, CHOICES, RULES, SYSTEMS } from "../prototypes/shell/rules";
+import { USERS } from "../prototypes/shared/seed";
 
 const OUT = "docs/design/prototype";
 await mkdir(OUT, { recursive: true });
@@ -28,10 +30,10 @@ for (const [key, sheet] of Object.entries(SHEETS)) {
     __SHELL_JS__: await bundle("prototypes/shell/shell.ts", false, { PROTOTYPE: JSON.stringify(key), FONTS: JSON.stringify(fonts) }, "iife"),
   };
   const html = shell.replace(/__[A-Z_]+__/g, (k) => parts[k] ?? k);
-  await Bun.write(`${OUT}/skinstudio-${key}-v1.html`, html);
+  await Bun.write(`${OUT}/skinstudio-${key}-v2.html`, html);
   // The app alone, for the click-through checks.
   await Bun.write(`dist/app/${key}.html`, app.replace('<link rel="stylesheet" href="./style.css">', () => `<style>${css}</style>`).replace('<script type="module" src="./app.tsx"></script>', () => `<script type="module">${js}</script>`));
-  console.log(`skinstudio-${key}-v1.html  ${(html.length / 1024).toFixed(0)} KB`);
+  console.log(`skinstudio-${key}-v2.html  ${(html.length / 1024).toFixed(0)} KB`);
 }
 await Bun.write("CHALLENGES.md", `# Challenges to the spec
 
@@ -47,4 +49,35 @@ ${CHALLENGES.map((c, i) => `## ${i + 1}. ${c.title}\n\n- Spec: ${c.spec}\n- Inst
 - Bun 1.5 and its compiler: https://bun.com/1.5
 
 This is not tax or legal advice. Confirm the GST points with your CA and the privacy points with a lawyer.
+`);
+
+await Bun.write("docs/RULES.md", `# Who sees what, and the rules behind it
+
+Checked on 28 and 29-12-2026. This is a product check, not legal advice. Most sources are news reports, guides or summaries of the official text, so confirm each point with the person named before real patients are entered.
+
+## Who sees what
+
+${ACCESS_NOTE}
+
+| | ${USERS.map((u) => u.job).join(" | ")} |
+|---|${USERS.map(() => "---").join("|")}|
+${ACCESS.map((r) => `| ${r.join(" | ")} |`).join("\n")}
+
+Treatment staff get their own login in the full build.
+
+## Decisions for the owner
+
+| Question | In the prototype | Why |
+|---|---|---|
+${CHOICES.map((x) => `| ${x.q} | ${x.now.replace(/^Now: /, "")} | ${x.why} |`).join("\n")}
+
+## Rules
+
+${RULES.map((x, i) => `### ${i + 1}. ${x.rule}\n\n- Status: ${x.status}\n- In the prototype: ${x.here}\n- In the full build: ${x.full}\n- Confirm with: ${x.ask}\n- Read: ${x.sources.map(([n, u]) => `[${n}](${u})`).join(", ")}`).join("\n\n")}
+
+## How other systems do it
+
+| System | What it does | Here |
+|---|---|---|
+${SYSTEMS.map((x) => `| [${x.name}](${x.source}) | ${x.does} | ${x.here} |`).join("\n")}
 `);

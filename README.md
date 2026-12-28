@@ -46,4 +46,15 @@ bun run test    # clinic rules
 - `prototypes/simple`, `animated`, `professional`: one design each.
 - `prototypes/shell`: the viewer with frames, themes, screen names and notes.
 
+## People to sign in as
+
+| Person | Role |
+|---|---|
+| Dr. Ananya | Owner |
+| Dr. Rohan | Doctor |
+| Dr. Meera | Tenant doctor |
+| Kavita | Reception |
+
+Choose one at the top. There is no password in the prototypes. [docs/RULES.md](docs/RULES.md) shows what each one sees and the rules behind it.
+
 See also [CHALLENGES.md](CHALLENGES.md), [ASSUMPTIONS.md](ASSUMPTIONS.md) and [KNOWN_GAPS.md](KNOWN_GAPS.md).

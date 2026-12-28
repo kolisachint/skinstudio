@@ -1,9 +1,12 @@
 export type Id = string;
-export type Role = "owner" | "doctor" | "reception";
+export type Role = "owner" | "doctor" | "tenant" | "reception";
+/** A person who signs in. A doctor's login has the same id as the doctor in the diary. */
+export interface User { id: Id; name: string; role: Role; job: string }
 export type Status = "booked" | "arrived" | "inroom" | "done" | "noshow" | "cancelled";
 export type Mode = "UPI" | "Cash" | "Card" | "Bank transfer";
 
-export interface Doctor { id: Id; name: string; short: string; title: string; from: number; to: number }
+/** `does` lists the treatments this doctor may do. The owner sets it from the doctor's registration. */
+export interface Doctor { id: Id; name: string; short: string; title: string; qual: string; reg: string; does: Id[]; off: string[]; from: number; to: number }
 export interface Room { id: Id; name: string }
 export interface Machine { id: Id; name: string }
 export interface Service {
@@ -11,13 +14,17 @@ export interface Service {
   uses: { item: Id; qty: number }[];
 }
 export interface Patient {
-  id: Id; no: string; name: string; age: number; gender: "F" | "M"; mobile: string;
+  id: Id; no: string; name: string; age: number; gender: "F" | "M" | "X"; mobile: string;
   allergies: string[]; concern: string; source: string; since: string; guardian?: string;
+  /** Treatments with a signed consent on file. */
+  consents: Id[];
+  /** Agreed to offers. Kept apart from consent to treatment. */
+  offers: boolean;
 }
 export interface Appt {
   id: Id; patient: Id; doctor: Id; room: Id; machine?: Id; service: Id;
   date: string; start: number; mins: number; status: Status;
-  pack?: Id; invoice?: Id; note?: string;
+  pack?: Id; invoice?: Id; note?: string; by?: Id;
 }
 export interface Block { doctor: Id; date: string; start: number; mins: number; why: string }
 export interface Pack {
@@ -37,7 +44,7 @@ export interface Rx {
   id: Id; patient: Id; doctor: Id; date: string; version: number;
   lines: { item: Id; name: string; dose: string }[]; advice: string; follow: string;
 }
-export interface Log { date: string; time: number; who: Role; what: string }
+export interface Log { date: string; time: number; who: Id; what: string; patient?: Id }
 export interface Follow { id: Id; patient: Id; why: string; date: string; done: boolean }
 
 export interface Clinic {
