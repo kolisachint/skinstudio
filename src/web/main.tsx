@@ -40,6 +40,8 @@ function named(at: string): { view: string; panel: Panel | null } {
   if (kind && n) return { view: kind === "visit" ? "floor" : "people", panel: kind === "visit" ? { kind: "visit", id: n } : { kind: "person", id: n } };
   return { view: at, panel: null };
 }
+/** On a phone the name, the help button and the clinic share one line. */
+const SHORT: Partial<Record<Me["role"], string>> = { staff: "Staff", tenant: "Tenant" };
 const PLACES: Record<string, string> = { leads: "Enquiries", calls: "Calls", packages: "Packages", members: "Members", referrals: "Referrals", reports: "Reports", spending: "Money out", team: "Team", settings: "Settings", record: "Record", backup: "Backup" };
 /** The name of the page, for the browser's tab and for people who listen. After a change of page the focus starts here, so the next step is its first button. */
 function Title({ say }: { say: string }) {
@@ -85,7 +87,7 @@ function Shell({ leave }: { leave: (why: string) => void }) {
       <div className="shell"><a className="skip" href="#main" onClick={(e) => { e.preventDefault(); document.querySelector<HTMLElement>("main h1")?.focus(); }}>Skip to the content</a>
         <nav className="rail" data-part="Rail" aria-label="Main">{tabs.map(([v, label, icon]) => <button key={v} aria-current={v === here ? "page" : undefined} onClick={() => go(v)}>{v === here && <motion.i layoutId="blob" className="blob" />}<Icon n={icon} size={24} /><span>{label}</span></button>)}</nav>
         <div className="body">
-          <header><strong className="brand">{me.settings.clinic}</strong>{app.can("patients") ? <Find /> : <span className="find" />}<Help /><button className="who-am" onClick={() => setPanel({ kind: "you" })}><Face name={me.name} tone={me.doctors.find((d) => d.id === me.id)?.tone} /><span><b>{narrow ? called(me.name) : me.name.replace(/^(Dr\. \S+).*/, "$1").split(" ").slice(0, 2).join(" ")}</b><span>{me.job}</span></span></button></header>
+          <header><strong className="brand" title={me.settings.clinic}>{me.settings.clinic}</strong>{app.can("patients") ? <Find /> : <span className="find" />}<Help /><button className="who-am" onClick={() => setPanel({ kind: "you" })}><Face name={me.name} tone={me.doctors.find((d) => d.id === me.id)?.tone} /><span><b>{narrow ? called(me.name) : me.name.replace(/^(Dr\. \S+).*/, "$1").split(" ").slice(0, 2).join(" ")}</b><span>{(narrow && SHORT[me.role]) || me.job}</span></span></button></header>
           <Strip off={off} />
           <main key={here}><Title say={(here === "more" && PLACES[sub ?? ""]) || (tabs.find((t) => t[0] === here)?.[1] ?? "Today")} />{here === "floor" ? <Floor /> : here === "time" ? <River day={sub} /> : here === "people" ? <People /> : here === "money" ? <Till /> : here === "stock" ? <Shelf /> : <More at={sub} />}</main>
         </div>

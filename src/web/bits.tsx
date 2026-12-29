@@ -76,7 +76,7 @@ export function Drawer({ children, close }: { children: ReactNode; close: () => 
 export function Wait({ q, children }: { q: { data: unknown; error: string | null }; children: ReactNode }) {
   return q.data !== undefined ? children : q.error ? <p className="hush">{q.error}</p> : <p className="hush wait" role="status">One moment…</p>;
 }
-export function Chips<T extends string | number>({ from, value, set, label }: { from: readonly (readonly [T, string])[]; value: T | null | readonly T[]; set: (v: T) => void; label: string }) {
+export function Chips<T extends string | number>({ from, value, set, label }: { from: readonly (readonly [T, ReactNode])[]; value: T | null | readonly T[]; set: (v: T) => void; label: string }) {
   return <div className="chips" role="group" aria-label={label}>{from.map(([k, t]) => <button type="button" key={k} aria-pressed={Array.isArray(value) ? value.includes(k) : value === k} onClick={() => set(k)}>{t}</button>)}</div>;
 }
 export const same = <T extends string>(from: readonly T[]): (readonly [T, T])[] => from.map((x) => [x, x] as const);
