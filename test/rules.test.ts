@@ -17,7 +17,7 @@ test("every read and action is closed to each role without the right, and to any
     for (const [r, p] of who) if (d.right && !rights(r).includes(d.right)) expect([name, r, (await p.refused(kind, name, { id: 1, patient: 1 })).code]).toEqual([name, r, 403]);
   }
   // No row is open to everyone by mistake.
-  expect(Object.entries({ ...gets, ...acts }).filter(([, d]) => d.right === null).map(([n]) => n).sort()).toEqual(["home", "me", "me.motion", "me.password", "undo"]);
+  expect(Object.entries({ ...gets, ...acts }).filter(([, d]) => d.right === null).map(([n]) => n).sort()).toEqual(["ask.answer", "ask.close", "ask.coming", "ask.make", "ask.pass", "asks", "home", "me", "me.motion", "me.password", "undo"]);
 });
 test("treatment staff log a session, and only the doctor finishes it", async () => {
   c = await clinic();
