@@ -82,7 +82,7 @@ export function Desk({ appt }: { appt: number }) {
 
 /** A website request, or any enquiry that said yes, becomes a booked visit in one step. */
 export function Confirm({ lead }: { lead: number }) {
-  const app = useApp(), q = useGet("leads"), l = q.data?.list.find((x) => x.id === lead);
+  const q = useGet("leads"), l = q.data?.list.find((x) => x.id === lead);
   if (!l) return <Wait q={q}><Empty>That request was not found.</Empty></Wait>;
   if (l.status === "converted") return <><h2>{l.name}</h2><p>This request is booked already.</p>{l.patient && <Open to={{ kind: "person", id: l.patient }}>Open patient</Open>}</>;
   return <ConfirmForm key={l.id} l={l} />;

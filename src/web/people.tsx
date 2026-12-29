@@ -3,7 +3,7 @@ import { type PointerEvent, type ReactNode, useEffect, useRef, useState } from "
 import type { RxLine } from "../core/people";
 import { addDays, clock, daysFrom, digits, dmy, inr, plural, weekday } from "../core/kit";
 import { type Panel, save, useApp, useGet, useNow, useOnce, useSend } from "./client";
-import { Allergy, Area, Because, Chips, Choose, Empty, Face, Field, Form, More, Open, same, springy, Tick, Wait, whole } from "./bits";
+import { Allergy, Area, Because, Chips, Choose, Empty, Face, Field, Form, Open, same, springy, Tick, Wait, whole } from "./bits";
 import { Asked, Careful, Colleague, Kept, Need, openOn, planned, type Step, Steps, useHere } from "./care";
 import { useDraft } from "./draft";
 import { Icon } from "./icons";

@@ -1,7 +1,7 @@
 import { LayoutGroup, motion, type PanInfo } from "motion/react";
 import { type ReactNode, useRef, useState } from "react";
 import type { Card } from "../core/diary";
-import { initials, inr, plural } from "../core/kit";
+import { initials, plural } from "../core/kit";
 import { type App, useApp, useGet, useNow, useOnce, useSend } from "./client";
 import { Count, Empty, fine, first, springy, useNarrow, Wait } from "./bits";
 import { Icon, type IconName } from "./icons";
@@ -76,7 +76,7 @@ function WaitList({ h }: { h: Home }) {
   if (!h || !blocks(app, h)) return null;
   const list = h.waiting.slice(0, narrow ? 2 : 4), all = h.asks + h.answered, see = () => open({ kind: "asks" });
   return <section className="waitlist" data-part="Waiting for you" aria-label="Waiting for you"><h2>Waiting for you</h2>
-    {list.map((a) => <button key={a.id} className="row" onClick={see}><span className="say"><b>{a.urgent && <em>Urgent. </em>}{a.title}</b></span><Icon n="next" size={20} /></button>)}
+    <div className="rows">{list.map((a) => <button key={a.id} className="row" onClick={see}><span className="say"><b>{a.urgent && <em>Urgent. </em>}{a.title}</b></span><Icon n="next" size={20} /></button>)}</div>
     {all > list.length && <button className="link" aria-label={`All ${all} requests`} onClick={see}>All {all}</button>}</section>;
 }
 /** One quiet row above the floor: a new walk-in, and how much else waits. A phone has room for one thing more, and questions come first. */

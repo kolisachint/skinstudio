@@ -52,7 +52,7 @@ export function useHere(patient: number) {
 const wished = (w: string): string => { const m = /(\d\d)-(\d\d)-(\d{4})/.exec(w); return m ? `${m[3]}-${m[2]}-${m[1]}` : ""; };
 
 export function Visit({ id }: { id: number }) {
-  const app = useApp(), { open, can, me } = app, now = useNow(), q = useGet("visit", { id }), a = q.data, [moving, setMoving] = useState(false), [moved, setMoved] = useState(""), [date, setDate] = useState<string | null>(null), wish = wished(a?.wants ?? ""), [busy, run] = useSend();
+  const app = useApp(), { can, me } = app, now = useNow(), q = useGet("visit", { id }), a = q.data, [moving, setMoving] = useState(false), [moved, setMoved] = useState(""), [date, setDate] = useState<string | null>(null), wish = wished(a?.wants ?? ""), [busy, run] = useSend();
   const on = date ?? (wish >= now.date ? wish : a && a.date > now.date ? a.date : now.date), slots = useGet(moving && a ? "slots" : null, { date: on, service: a?.service, patient: a?.patient, ignore: id }), free = useMemo(() => slots.data ?? [], [slots.data]);
   if (!a) return <Wait q={q}>{null}</Wait>;
   const early = ["booked", "confirmed"].includes(a.status), here = a.status === "arrived", room = a.status === "inroom", done = a.status === "done", off = ["cancelled", "noshow"].includes(a.status), book = can("book"), live = book && (early || here), past = a.date < now.date, staff = me.role === "staff";
