@@ -1,7 +1,7 @@
 // Where the demo keeps its data between pages and reloads: in this browser, and nowhere else.
 // Some pages may not store anything, for example inside a strict frame. Then the page around this one keeps it in memory.
 
-export interface Kept { stamp: string; day: string; bytes: Uint8Array }
+export interface Kept { stamp: string; day: string; bytes: Uint8Array; made?: string }
 const NAME = "skin-studio-demo", ASKS = "skin-requests";
 interface Vault { load(): Promise<Kept | null>; save(k: Kept): Promise<void> }
 

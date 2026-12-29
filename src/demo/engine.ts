@@ -19,9 +19,11 @@ const db: Db = {
   tx: async (f) => { if (inside) return await f(db); inside = true; raw.run("begin"); try { const out = await f(db); raw.run("commit"); return out; } catch (e) { raw.run("rollback"); throw e; } finally { inside = false; } },
 };
 let inside = false;
+/** Tables or sample people of an older version of this page do not fit any more. Then the demo starts again. */
+const MADE = `3-${[...String(schema)].reduce((h, x) => (h * 31 + x.charCodeAt(0)) | 0, 7)}`;
 const use = (bytes?: Uint8Array) => { raw.close(); raw = new SQL.Database(bytes); raw.run("pragma foreign_keys = on"); };
 const now = () => nowAt(Date.now() + shift);
-async function keep(): Promise<void> { const bytes = raw.export(); raw.run("pragma foreign_keys = on"); stamp = `${Date.now()}-${Math.random()}`; await store.save({ stamp, day, bytes }).catch(() => {}); }
+async function keep(): Promise<void> { const bytes = raw.export(); raw.run("pragma foreign_keys = on"); stamp = `${Date.now()}-${Math.random()}`; await store.save({ stamp, day, bytes, made: MADE }).catch(() => {}); }
 async function fresh(): Promise<void> {
   use(); raw.exec(String(schema)); shift = demoShift(Date.now()); day = now().date;
   await db.tx(async (t) => { await demo(t, now(), (p) => `plain:${p}`); await put(t, "shift", shift); await put(t, "backupPass", "demo"); });
@@ -39,7 +41,7 @@ setInterval(see, 5_000); addEventListener("pagehide", see);
 /** Takes over what another page changed. A demo of yesterday starts again. */
 async function catchUp(): Promise<void> {
   const k = await store.load().catch(() => null);
-  if (k && k.stamp !== stamp) { try { use(k.bytes); shift = (await settings(db)).shift; stamp = k.stamp; day = k.day; } catch { stamp = ""; } }
+  if (k && k.made === MADE && k.stamp !== stamp) { try { use(k.bytes); shift = (await settings(db)).shift; stamp = k.stamp; day = k.day; } catch { stamp = ""; } }
   if (!stamp || now().date !== day || nowAt(Date.now() + demoShift(Date.now())).date !== day) await fresh(); else await pause();
   const asks = takeAsks();
   for (const a of asks) await webRequest(db, now(), a).catch(() => {});
