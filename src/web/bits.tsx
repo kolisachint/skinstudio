@@ -1,6 +1,6 @@
 import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion, useTransform } from "motion/react";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
-import { addDays, digits, dmy, initials, inr, isDate, weekday } from "../core/kit";
+import { addDays, clock, daysFrom, digits, dmy, initials, inr, isDate, type Now, plural, weekday } from "../core/kit";
 import { type Panel, useApp, useGet, useNow } from "./client";
 import { Icon, type IconName } from "./icons";
 
@@ -16,6 +16,15 @@ export function useNarrow(): boolean {
 }
 export const first = (name: string): string => name.replace(/^Dr\.? /, "").split(" ")[0] ?? name;
 
+/** What the team calls a person: Dr. Rohan, Kavita. */
+export const called = (name: string): string => /^Dr\. \S+/.exec(name)?.[0] ?? name.split(" ")[0] ?? name;
+/** The time of day in a moment that the server wrote down. */
+export const minute = (at: string): number => Number(at.slice(11, 13)) * 60 + Number(at.slice(14, 16));
+export function ago(at: string, now: Now): string {
+  const d = daysFrom(at.slice(0, 10), now.date), m = d * 1440 + now.min - minute(at);
+  return m < 1 ? "just now" : m < 60 ? `${plural(m, "minute")} ago` : d === 0 ? `${plural(Math.floor(m / 60), "hour")} ago` : `${d === 1 ? "yesterday" : dmy(at)}, ${clock(minute(at))}`;
+}
+
 /** A number that counts to its new value, so a change is seen and not missed. */
 export function Count({ value, money = false }: { value: number; money?: boolean }) {
   const still = useReducedMotion() || useApp().me.motion === "still", v = useMotionValue(value), text = useTransform(v, (x) => (money ? inr(Math.abs(x - value) < 1 ? value : Math.round(x / 100) * 100) : String(Math.round(x))));
@@ -29,25 +38,31 @@ export function Count({ value, money = false }: { value: number; money?: boolean
 export function Face({ name, tone, flag = false, big = false }: { name: string; tone?: string | undefined; flag?: boolean; big?: boolean }) {
   return <span className={`face ${big ? "xl" : ""} ${tone ? `tone-${tone}` : ""}`}>{initials(name)}{flag && <i className="flag" title="Has an allergy" />}</span>;
 }
-// A panel can open while the one before it still slides away, so count them.
-let held = 0;
+// A panel can open while the one before it still slides away, so count them. When the last one closes, the focus goes back to where the first was opened.
+let held = 0, origin: HTMLElement | null = null;
 export function Drawer({ children, close }: { children: ReactNode; close: () => void }) {
   const ref = useRef<HTMLDivElement>(null), shut = useRef(close), [wide] = useState(() => matchMedia("(min-width: 760px)").matches);
   shut.current = close;
   useEffect(() => {
-    const from = document.activeElement as HTMLElement | null, el = ref.current;
+    const el = ref.current;
+    if (!held) origin = document.activeElement as HTMLElement | null;
     el?.focus({ preventScroll: true });
+    // A panel is called by its heading, which may come a moment later.
+    const name = () => el?.setAttribute("aria-label", el.querySelector("h2")?.textContent || "Details"), see = new MutationObserver(name);
+    name(); if (el) see.observe(el, { childList: true, subtree: true, characterData: true });
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape") { e.stopPropagation(); shut.current(); return; }
       if (e.key !== "Tab" || !el) return;
       const all = [...el.querySelectorAll<HTMLElement>("button:not(:disabled),input,select,textarea,a[href],summary")].filter((x) => x.offsetParent !== null), a = all[0], z = all.at(-1);
       if (!a || !z) return;
+      // What had the focus is gone, for example an answered request.
+      if (!el.contains(document.activeElement)) { e.preventDefault(); a.focus(); return; }
       if (e.shiftKey && (document.activeElement === a || document.activeElement === el)) { e.preventDefault(); z.focus(); }
       else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); }
     };
     document.addEventListener("keydown", key);
     held++; document.documentElement.classList.add("held");
-    return () => { document.removeEventListener("keydown", key); if (--held) return; document.documentElement.classList.remove("held"); if (from?.isConnected) from.focus({ preventScroll: true }); };
+    return () => { document.removeEventListener("keydown", key); see.disconnect(); if (--held) return; document.documentElement.classList.remove("held"); if (origin?.isConnected && document.activeElement === document.body) origin.focus({ preventScroll: true }); };
   }, []);
   return (
     <motion.div className="veil" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onPointerDown={(e) => e.target === e.currentTarget && close()}>
@@ -89,8 +104,8 @@ export function Field({ label, value, set, hint, ...rest }: { label: string; val
   if (rest.type === "date") return <label>{label}<DateBox value={value} set={set} />{hint && <small>{hint}</small>}</label>;
   return <label>{label}<input autoComplete="off" {...rest} value={value} onChange={(e) => set(e.target.value)} />{hint && <small>{hint}</small>}</label>;
 }
-export function Area({ label, value, set, rows = 2, hint }: { label: string; value: string; set: (v: string) => void; rows?: number; hint?: string }) {
-  return <label>{label}<textarea rows={rows} value={value} onChange={(e) => set(e.target.value)} />{hint && <small>{hint}</small>}</label>;
+export function Area({ label, value, set, rows = 2, hint, auto = false }: { label: string; value: string; set: (v: string) => void; rows?: number; hint?: string; auto?: boolean }) {
+  return <label>{label}<textarea rows={rows} autoFocus={auto} value={value} onChange={(e) => set(e.target.value)} />{hint && <small>{hint}</small>}</label>;
 }
 export function Tick({ on, set, children }: { on: boolean; set: (v: boolean) => void; children: ReactNode }) { return <label className="tick"><input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} /><span>{children}</span></label>; }
 export function Choose({ label, value, set, from, none }: { label: string; value: string; set: (v: string) => void; from: readonly (readonly [string, string])[]; none?: string }) {
@@ -106,10 +121,10 @@ export function Form({ title, children, send, go, busy, extra, off = false }: { 
   return <form className="form" noValidate onSubmit={(e: FormEvent) => { e.preventDefault(); if (!busy && !off) void send(); }}>{title && <h2>{title}</h2>}{children}<div className="acts"><button className="btn" disabled={busy || off}>{go}</button>{extra}</div></form>;
 }
 /** Asks for a reason before a step that cannot be taken back. */
-export function Because({ ask, go, send, children, off = false }: { ask: string; go: string; send: (why: string) => Promise<unknown>; children?: ReactNode; off?: boolean }) {
+export function Because({ ask, go, send, children, off = false, label = "Reason", keep = "Keep it" }: { ask: string; go: string; send: (why: string) => Promise<unknown>; children?: ReactNode; off?: boolean; label?: string; keep?: string }) {
   const [why, set] = useState<string | null>(null), [busy, run] = useState(false);
   if (why === null) return <button type="button" className="btn ghost" onClick={() => set("")}>{ask}</button>;
-  return <form className="warn" onSubmit={(e) => { e.preventDefault(); if (busy) return; run(true); void send(why).finally(() => run(false)); }}>{children}<label>Reason<input autoFocus value={why} onChange={(e) => set(e.target.value)} /></label><div className="acts"><button className="btn" disabled={why.trim().length < 3 || busy || off}>{go}</button><button type="button" className="btn ghost" onClick={() => set(null)}>Keep it</button></div></form>;
+  return <form className="warn" onSubmit={(e) => { e.preventDefault(); if (busy) return; run(true); void send(why).finally(() => run(false)); }}>{children}<label>{label}<input autoFocus value={why} onChange={(e) => set(e.target.value)} /></label><div className="acts"><button className="btn" disabled={why.trim().length < 3 || busy || off}>{go}</button><button type="button" className="btn ghost" onClick={() => set(null)}>{keep}</button></div></form>;
 }
 /** Finds a patient by name, mobile or number, and offers to add a new one. */
 export function Who({ id, set, fresh }: { id: number | null; set: (id: number | null, name: string) => void; fresh?: (name: string) => void }) {

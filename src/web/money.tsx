@@ -3,7 +3,8 @@ import { useEffect, useState } from "react";
 import { MODES } from "../core/words";
 import { addDays, clock, dmy, inr, plural } from "../core/kit";
 import { useApp, useGet, useNow, useOnce, useSend } from "./client";
-import { Because, Chips, Count, Days, Empty, Face, Field, Form, Open, paise, rupees, same, springy, Wait, Who } from "./bits";
+import { Area, Because, called, Chips, Count, Days, Empty, Face, Field, Form, minute, Open, paise, rupees, same, springy, useNarrow, Wait, Who } from "./bits";
+import { Request, stand } from "./asks";
 import { Icon } from "./icons";
 import { Ring } from "./people";
 import { printPage } from "./print";
@@ -11,16 +12,18 @@ import { printPage } from "./print";
 // The till: what came in today, what is still open, and every bill.
 
 export function Till() {
-  const { open } = useApp(), now = useNow().date, [on, setOn] = useState(now), q = useGet("money", { date: on }), g = q.data, intro = useOnce("till"), [all, setAll] = useState(false);
+  const { open } = useApp(), now = useNow().date, [on, setOn] = useState(now), q = useGet("money", { date: on }), g = q.data, intro = useOnce("till"), narrow = useNarrow(), [all, setAll] = useState(false);
   if (!g) return <Wait q={q}>{null}</Wait>;
   const top = Math.max(1, ...Object.values(g.modes)), open_ = all ? g.open : g.open.slice(0, 8);
+  // On a phone the day closes where the payments end. A wide screen has room for it under the total.
+  const end = g.closed ? <button className="row pay" onClick={() => open({ kind: "closeday", date: on })}><span><b>Closed by {called(g.closed.by)}, {when(g.closed.at, on)}</b><span>{differs(g.closed)}</span></span><Icon n="next" /></button> : <button className="btn ghost" onClick={() => open({ kind: "closeday", date: on })}><Icon n="lock" size={20} />Close the day</button>;
   return (
     <>
       <div className="bar-top till-top"><Days value={on} set={(d) => setOn(d > now ? now : d)} back={6} ahead={0} /><button className="btn" onClick={() => open({ kind: "sell" })}><Icon n="plus" />New bill</button></div>
       <div className="till">
         <section className="piles" data-part="Closing"><div className="big"><Count value={g.collected} money /><span>{on === now ? "collected today" : `collected on ${dmy(on)}`}, of {inr(g.billed)} billed{g.refunds > 0 ? `, ${inr(g.refunds)} returned` : ""}</span></div>
           <div className="cols">{MODES.map((m, i) => <div key={m}><b>{inr(g.modes[m] ?? 0)}</b><div className="col"><motion.i className={`m${i}`} initial={intro ? { scaleY: 0 } : false} animate={{ scaleY: Math.max(0, g.modes[m] ?? 0) / top }} transition={{ ...springy, delay: intro ? i * 0.07 : 0 }} /></div><span>{m === "Bank transfer" ? "Bank" : m}</span></div>)}</div>
-          <button className="btn ghost" onClick={() => printPage(<div className="rxprint"><h1>Closing of {dmy(on)}</h1><table><tbody>{MODES.map((m) => <tr key={m}><td>{m}</td><td>{inr(g.modes[m] ?? 0)}</td></tr>)}<tr><th>Collected</th><th>{inr(g.collected)}</th></tr><tr><td>Billed</td><td>{inr(g.billed)}</td></tr><tr><td>Returned</td><td>{inr(g.refunds)}</td></tr></tbody></table><p className="sign">Counted and signed</p></div>, "A5")}><Icon n="print" size={20} />Print the closing</button></section>
+          {!narrow && end}</section>
         <section className="owed" data-part="Dues"><h2>Still to collect <Count value={g.dues} money /></h2>
           <AnimatePresence initial={false}>{open_.map((i) => <motion.button layout key={i.id} className="tube" exit={{ opacity: 0, x: 200, scale: 0.8 }} whileTap={{ scale: 0.98 }} onClick={() => open({ kind: "bill", id: i.id })}>
             <motion.i initial={intro ? { scaleX: 0 } : false} animate={{ scaleX: i.total ? i.paid / (i.total - i.credit) : 0 }} transition={{ ...springy, delay: 0.1 }} /><Face name={i.name} /><span><b>{i.name}</b><span>{i.what}{i.age ? `, ${plural(i.age, "day")} old` : ", today"}</span></span><strong>{inr(i.due)}</strong></motion.button>)}</AnimatePresence>
@@ -28,19 +31,41 @@ export function Till() {
         <section className="owed made" data-part="Bills of the day"><h2>Bills {on === now ? "today" : `of ${dmy(on)}`} <Count value={g.made.length} /></h2>
           <div className="rows">{g.made.map((b) => <button key={b.id} className={`row ${b.cancelled ? "struck" : ""}`} onClick={() => open({ kind: "bill", id: b.id })}><span><b>{b.name}</b><span>{b.id}, {b.what}</span></span><strong>{inr(b.total - b.credit)}</strong></button>)}{g.made.length === 0 && <Empty>No bills on this day.</Empty>}</div></section>
         <section className="owed made" data-part="Payments of the day"><h2>Payments</h2>
-          <div className="rows">{g.payments.map((y) => <div key={y.id} className="row"><span><b>{y.name}</b><span>{clock(y.time)}, {y.mode}, {y.invoice ?? "advance"}, by {y.who}</span></span><strong>{inr(y.paise)}</strong></div>)}{g.payments.length === 0 && <Empty>No payments on this day.</Empty>}</div></section>
+          <div className="rows">{g.payments.map((y) => <div key={y.id} className="row"><span><b>{y.name}</b><span>{clock(y.time)}, {y.mode}, {y.invoice ?? "advance"}, by {y.who}</span></span><strong>{inr(y.paise)}</strong></div>)}{g.payments.length === 0 && <Empty>No payments on this day.</Empty>}</div>{narrow && end}</section>
       </div>
     </>
   );
 }
 
+interface Closed { counted: number; expected: number; by: string; at: string; note: string }
+const differs = (k: Closed): string => { const d = k.counted - k.expected; return d === 0 ? "The cash was right" : `${inr(Math.abs(d))} ${d > 0 ? "more" : "less"} than expected`; };
+const when = (at: string, on: string): string => `${at.slice(0, 10) === on ? "" : `${dmy(at)}, `}${clock(minute(at))}`;
+/** The end of the day: count the cash, compare, and print the closing. */
+export function CloseDay({ date }: { date: string }) {
+  const app = useApp(), now = useNow().date, q = useGet("money", { date }), g = q.data, [text, setText] = useState(""), [note, setNote] = useState(""), [again, setAgain] = useState(false), [busy, run] = useSend();
+  if (!g) return <Wait q={q}>{null}</Wait>;
+  const k = g.closed, cash = g.modes["Cash"] ?? 0, counted = paise(text), off = counted === null ? 0 : counted - cash;
+  if (k && !again) return <><h2>{date === now ? "Today is closed" : `${dmy(date)} is closed`}</h2>
+    <p className="row pay"><span><b>Closed by {called(k.by)}, {when(k.at, date)}</b><span>{differs(k)}</span></span></p>
+    <dl className="facts"><div><dt>Cash counted</dt><dd>{inr(k.counted)}</dd></div><div><dt>Cash in the app</dt><dd>{inr(k.expected)}</dd></div>{k.note && <div><dt>Note</dt><dd>{k.note}</dd></div>}</dl>
+    {cash !== k.expected && <p className="warn">Cash has changed since the closing. The app has {inr(cash)} now. Count it again.</p>}
+    <button className="btn" onClick={() => printPage(<div className="rxprint"><h1>Closing of {dmy(date)}</h1><table><tbody>{MODES.map((m) => <tr key={m}><td>{m}</td><td>{inr(g.modes[m] ?? 0)}</td></tr>)}<tr><th>Collected</th><th>{inr(g.collected)}</th></tr><tr><td>Billed</td><td>{inr(g.billed)}</td></tr><tr><td>Returned</td><td>{inr(g.refunds)}</td></tr><tr><th>Cash counted</th><th>{inr(k.counted)}</th></tr><tr><td>Difference</td><td>{differs(k)}</td></tr></tbody></table>{k.note && <p>{k.note}</p>}<p>Closed by {k.by}, {dmy(k.at)}, {clock(minute(k.at))}</p><p className="sign">Counted and signed</p></div>, "A5")}><Icon n="print" size={20} />Print the closing</button>
+    {(k.at.slice(0, 10) === now || app.can("owner")) && <button className="btn ghost" onClick={() => { setText(""); setNote(k.note); setAgain(true); }}>Count again</button>}</>;
+  return <Form title={date === now ? "Close the day" : `Close ${dmy(date)}`} busy={busy} go="Close the day" off={counted === null} send={() => run(async () => { if (await app.do("till.close", { date, counted, note })) setAgain(false); })}>
+    <Field label="Cash you counted, in rupees" inputMode="decimal" value={text} set={setText} autoFocus hint="Count the drawer first. The app then shows what it expects." />
+    {counted !== null && <div role="status"><dl className="facts"><div><dt>The app expects</dt><dd>{inr(cash)}</dd></div><div><dt>Difference</dt><dd>{off === 0 ? "None" : `${inr(Math.abs(off))} ${off > 0 ? "more" : "less"}`}</dd></div></dl></div>}
+    {counted !== null && off !== 0 && <Area label="What can explain it? (optional)" value={note} set={setNote} {...(app.can("owner") ? {} : { hint: "The owner gets a message about the difference." })} />}</Form>;
+}
+
 /** One bill: take money with the gauge, print it, or cancel and refund with a reason. */
 export function BillPanel({ id }: { id: string }) {
-  const app = useApp(), { can, me } = app, q = useGet("bill", { id }), b = q.data, [text, setText] = useState<string | null>(null), [mode, setMode] = useState<string>("UPI"), [done, setDone] = useState(false), [back, setBack] = useState(""), [out, setOut] = useState<string>("UPI"), [shelf, setShelf] = useState<boolean | null>(null), [busy, run] = useSend();
+  const app = useApp(), { can, me } = app, q = useGet("bill", { id }), b = q.data, [text, setText] = useState<string | null>(null), [mode, setMode] = useState<string>("UPI"), [done, setDone] = useState(false), [back, setBack] = useState(""), [out, setOut] = useState<string>("UPI"), [shelf, setShelf] = useState<boolean | null>(null), [busy, run] = useSend(), asks = useGet("asks").data;
   if (!b) return <Wait q={q}>{null}</Wait>;
   const net = b.total - b.credit, amount = text ?? rupees(b.due), p = paise(amount), bad = p === null || p <= 0 ? "Enter an amount above ₹0." : p > b.due ? `Only ${inr(b.due)} is due.` : mode === "Advance" && p > b.advance ? `Only ${inr(b.advance)} was paid in advance.` : "", share = net ? Math.min(1, (b.paid + (done || bad || p === null || b.due === 0 ? 0 : p)) / net) : 1;
   const modes = [...MODES.map((m) => [m, m] as const), ...(b.advance > 0 ? [["Advance", `Advance, ${inr(b.advance)}`] as const] : [])];
   const paper = <div className="rxprint bill"><header><h1>{b.clinic.name}</h1><p>{[b.clinic.address, b.clinic.phone].filter(Boolean).join(", ")}{b.clinic.gstin && <><br />GSTIN {b.clinic.gstin}</>}</p></header><p><b>{b.due > 0 ? "Bill" : "Bill and receipt"} {b.id}</b>{b.cancelled && <b> CANCELLED</b>}<br />Date: {dmy(b.date)}<br />{b.name}, {b.no}{b.doctor && <><br />{b.doctor}</>}</p><table><thead><tr><th>For</th><th>Qty</th><th>Price</th><th>Discount</th><th>GST</th><th>Total</th></tr></thead><tbody>{b.lines.map((l) => <tr key={l.id}><td>{l.label}</td><td>{l.qty}</td><td>{inr(l.paise)}</td><td>{l.discount ? inr(l.discount) : ""}</td><td>{l.gst === null ? "Not set" : `${l.gst / 100}%${l.tax ? `, ${inr(l.tax)}` : ""}`}</td><td>{inr(l.net)}</td></tr>)}</tbody></table>{b.credit > 0 && <p>Credit: {inr(b.credit)}</p>}<p><b>Total {inr(net)}</b><br />{b.payments.map((y) => <span key={y.id}>{dmy(y.date)}, {y.mode}: {inr(y.paise)}<br /></span>)}Paid {inr(b.paid)}{b.cancelled ? "" : `, due ${inr(b.due)}`}</p><footer>{me.settings.gstIncluded ? "Prices include GST where it applies." : "GST is not included."}</footer></div>;
+  // Money goes back only by the owner's hand. Reception asks here, and the owner finds the question on the same bill.
+  const asked = asks?.waiting.find((a) => a.kind === "refund" && a.invoice === b.id), sent = asks?.mine.find((a) => a.kind === "refund" && a.invoice === b.id);
   return (
     <>
       <h2>{b.name}</h2><p>{b.id}, {dmy(b.date)}, by {b.by}</p>
@@ -60,8 +85,10 @@ export function BillPanel({ id }: { id: string }) {
         {b.payments.map((y) => <div className="row pay" key={y.id}><span><b>{y.paise < 0 ? "Returned" : "Paid"}, {y.mode}</b><span>{dmy(y.date)}, {clock(y.time)}, by {y.who}{y.reason ? `. ${y.reason}` : ""}</span></span><strong>{inr(y.paise)}</strong></div>)}</div>
       {b.unset && <p className="hush">No GST rate is set for this bill. Confirm rates and the bill format with your CA.</p>}
       <div className="two"><button className="btn ghost" onClick={() => printPage(paper, "A5")}><Icon n="print" size={20} />Print A5</button><button className="btn ghost" onClick={() => printPage(paper, "A4")}>Print A4</button></div>
-      <button className="link" onClick={() => app.open({ kind: "person", id: b.patient })}>Open patient</button>
-      {can("owner") && !b.cancelled && <div className="stack">
+      <div className="acts"><button className="link" onClick={() => app.open({ kind: "person", id: b.patient })}>Open patient</button><button className="link" onClick={() => app.open({ kind: "ask", patient: b.patient, invoice: b.id, about: `Bill ${b.id} of ${b.name}`, back: { kind: "bill", id: b.id } })}>Ask a colleague</button></div>
+      {!can("owner") && !b.cancelled && <div className="stack">{sent && <p className="row pay" role="status"><span><b>{sent.title}</b><span>{stand(sent)}</span></span></p>}
+        {(!sent || sent.status === "answered") && <Because key={sent?.id ?? 0} ask={b.paid > 0 ? "Ask the owner to return money" : "Ask the owner to cancel this bill"} go="Ask the owner" label={b.paid > 0 ? "Why, and how much" : "Why"} keep="Not now" send={(why) => app.do("ask.refund", { invoice: b.id, say: why })} />}</div>}
+      {can("owner") && !b.cancelled && <div className="stack">{asked && <><ul><Request a={asked} bill /></ul><Empty>Returning the money or cancelling the bill answers it.</Empty></>}
         {b.paid > 0 && <Because ask="Return part of the money" go={`Return ${inr(paise(back) ?? 0)}`} off={!paise(back)} send={async (why) => { if (await app.do("bill.refund", { id, paise: paise(back), mode: out, why })) setBack(""); }}><Field label="Amount to return, in rupees" inputMode="decimal" value={back} set={setBack} /><Chips from={same(MODES)} value={out as "UPI"} set={setOut} label="How it goes back" /></Because>}
         <Because ask="Cancel this bill" go={`Cancel ${b.id}`} off={b.goods && shelf === null} send={(why) => app.do("bill.cancel", { id, why, mode: out, ...(shelf === null ? {} : { restock: shelf }) })}>
           {b.paid > 0 && <><p>{inr(b.paid)} goes back to the patient.</p><Chips from={same(MODES)} value={out as "UPI"} set={setOut} label="How it goes back" /></>}
@@ -75,27 +102,38 @@ export function Sell({ who: first, item }: { who?: number | undefined; item?: nu
   const app = useApp(), q = useGet("catalogue"), [who, setWho] = useState<number | null>(first ?? null), [lines, setLines] = useState<L[]>([]), [sure, setSure] = useState(false), [busy, run] = useSend(), c = q.data;
   const add = (l: Omit<L, "qty" | "off">) => { setSure(false); setLines((o) => (o.some((x) => x.kind === l.kind && x.ref === l.ref) ? o.map((x) => (x.kind === l.kind && x.ref === l.ref ? { ...x, qty: x.qty + 1 } : x)) : [...o, { ...l, qty: 1, off: "" }])); }, set = (n: number, over: Partial<L>) => setLines((o) => o.map((l, k) => (k === n ? { ...l, ...over } : l)).filter((l) => l.qty > 0));
   useEffect(() => { const i = c?.products.find((x) => x.id === item); if (i && !lines.length) add({ kind: "product", ref: i.id, name: i.name, paise: i.paise }); }, [c === undefined]);
-  const goods = lines.filter((l) => l.kind === "product"), warn = useWarn(goods.map((l) => l.ref), who);
+  const goods = lines.filter((l) => l.kind === "product"), warn = useWarn(goods, who), asks = useGet(warn.some((w) => w.ask) ? "asks" : null).data;
   if (!c) return <Wait q={q}>{null}</Wait>;
-  const off = (l: L) => (l.off.trim() ? paise(l.off) ?? -1 : 0), total = lines.reduce((t, l) => t + l.qty * l.paise - Math.max(0, off(l)), 0), bad = lines.some((l) => off(l) < 0 || off(l) > l.qty * l.paise) ? "Check the discount." : lines.some((l) => off(l) * 100 > l.qty * l.paise * c.limit) ? `Your login can give at most ${c.limit}% off.` : "", stop = warn.some((w) => w.stop);
+  const off = (l: L) => (l.off.trim() ? paise(l.off) ?? -1 : 0), total = lines.reduce((t, l) => t + l.qty * l.paise - Math.max(0, off(l)), 0), bad = lines.some((l) => off(l) < 0 || off(l) > l.qty * l.paise) ? "Check the discount." : lines.some((l) => off(l) * 100 > l.qty * l.paise * c.limit) ? `Your login can give at most ${c.limit}% off.` : "", stop = warn.some((w) => w.stop), check = warn.some((w) => !w.by);
   return (
     <>
       <h2>New bill</h2><Who id={who} set={(id) => setWho(id)} fresh={(name) => app.open({ kind: "new", name })} />
       <div className="rows">{lines.map((l, n) => <div className="row edit" key={l.kind + l.ref}><span><b>{l.name}</b><span>{inr(l.paise)} each</span></span><div className="qty small"><button aria-label={`One less ${l.name}`} onClick={() => set(n, { qty: l.qty - 1 })}>−</button><output>{l.qty}</output><button aria-label={`One more ${l.name}`} onClick={() => set(n, { qty: l.qty + 1 })}>+</button></div><input aria-label={`Discount on ${l.name}, in rupees`} placeholder="Off ₹" inputMode="decimal" value={l.off} onChange={(e) => set(n, { off: e.target.value })} /></div>)}</div>
       {lines.length > 0 && <p className="total">Total <b>{inr(total)}</b></p>}
-      {bad && <p className="warn" role="alert">{bad}</p>}{warn.map((w) => <p className="warn" role="alert" key={w.say}>{w.say}</p>)}
-      {warn.length > 0 && !stop && <label className="tick"><input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} /><span>I have checked this with the patient</span></label>}
-      <button className="btn" disabled={who === null || !lines.length || Boolean(bad) || stop || (warn.length > 0 && !sure) || busy} onClick={() => run(async () => { const r = await app.do("bill.make", { patient: who, checked: sure, lines: lines.map((l) => ({ kind: l.kind, ref: l.ref, qty: l.qty, discount: off(l) })) }); if (r) app.open({ kind: "bill", id: r.id }); })}>Make the bill</button>
+      {bad && <p className="warn" role="alert">{bad}</p>}{warn.map((w) => {
+        if (w.by) return <p className="row pay" role="status" key={w.item}><span><b>{w.by} allowed this today</b><span>{w.name}, once, for this patient.</span></span></p>;
+        const sent = w.ask ? asks?.mine.find((a) => a.kind === "sale" && a.item === w.item && a.patient === who && !(a.status === "answered" && a.yes)) : undefined;
+        return <div className="warn" key={w.item}><p role="alert">{w.say}</p>{sent && <p role="status">{sent.status === "open" ? "The doctors have your question. The answer shows here." : stand(sent)}</p>}{w.ask && asks && !(sent && sent.status !== "answered") && <button className="btn" disabled={busy} onClick={() => run(() => app.do("ask.sale", { patient: who, item: w.item }))}>{sent ? "Ask again" : "Ask a doctor"}</button>}</div>;
+      })}
+      {check && !stop && <label className="tick"><input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} /><span>I have checked this with the patient</span></label>}
+      <button className={`btn ${stop ? "ghost" : ""}`} disabled={who === null || !lines.length || Boolean(bad) || stop || (check && !sure) || busy} onClick={() => run(async () => { const r = await app.do("bill.make", { patient: who, checked: sure, lines: lines.map((l) => ({ kind: l.kind, ref: l.ref, qty: l.qty, discount: off(l) })) }); if (r) app.open({ kind: "bill", id: r.id }); })}>Make the bill</button>
       <h3>Treatments</h3><div className="chips">{c.services.map((s) => <button key={s.id} onClick={() => add({ kind: "service", ref: s.id, name: s.name, paise: s.paise })}>{s.name}</button>)}</div>
       <h3>Products</h3><div className="chips">{c.products.map((s) => <button key={s.id} disabled={s.usable === 0} onClick={() => add({ kind: "product", ref: s.id, name: s.name, paise: s.paise })}>{s.name}</button>)}</div>
       {who !== null && <Open to={{ kind: "advance", patient: who }}>Take an advance instead</Open>}
     </>
   );
 }
-/** What the seller must know about each product for this patient. */
-export function useWarn(items: number[], who: number | null): { say: string; stop: boolean }[] {
-  const a = useGet(items[0] && who ? "buyers" : null, { id: items[0] }).data, b = useGet(items[1] && who ? "buyers" : null, { id: items[1] }).data, c = useGet(items[2] && who ? "buyers" : null, { id: items[2] }).data, d = useGet(items[3] && who ? "buyers" : null, { id: items[3] }).data;
-  return [a, b, c, d].flatMap((l) => { if (!l || who === null) return []; const p = l.find((x) => x.id === who); return p ? (p.warn ? [p.warn] : []) : [{ say: "One of these is a medicine, and this person has no current prescription for it.", stop: true }]; });
+interface Warning { item: number; name: string; say: string; stop: boolean; ask: boolean; by?: string }
+/** What the seller must know about each product for this patient. An allergy is a question for a doctor, a missing prescription is not. `by` is the doctor who allowed it today. */
+function useWarn(goods: L[], who: number | null): Warning[] {
+  const id = (n: number) => goods[n]?.ref, on = (n: number) => (goods[n] && who ? "buyers" as const : null), a = useGet(on(0), { id: id(0) }).data, b = useGet(on(1), { id: id(1) }).data, c = useGet(on(2), { id: id(2) }).data, d = useGet(on(3), { id: id(3) }).data;
+  return [a, b, c, d].flatMap((l, n): Warning[] => {
+    const g = goods[n];
+    if (!l || !g || who === null) return [];
+    const p = l.find((x) => x.id === who), w = p?.warn, base = { item: g.ref, name: g.name };
+    if (!p) return [{ ...base, say: `${g.name} is a medicine, and this person has no current prescription for it.`, stop: true, ask: false }];
+    return w ? [{ ...base, say: w.say, stop: w.stop, ask: w.stop, ...(w.allowed ? { by: w.allowed.by } : {}) }] : [];
+  });
 }
 export function Advance({ patient }: { patient: number }) {
   const app = useApp(), p = useGet("patient", { id: patient }).data, [text, setText] = useState(""), [mode, setMode] = useState("UPI"), [busy, run] = useSend(), amount = paise(text);

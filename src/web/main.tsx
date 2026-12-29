@@ -4,16 +4,16 @@ import { createRoot } from "react-dom/client";
 import type { Right } from "../core/access";
 import { clock, dmy } from "../core/kit";
 import { type App as Shared, AppContext, forget, line, type Me, type Note, type Panel, type Refused, replay, useApp, useGet, useNow } from "./client";
-import { Drawer, Face, springy } from "./bits";
+import { called, Drawer, Face, springy, useNarrow } from "./bits";
 import { Icon, type IconName } from "./icons";
 import { Door, type State, theme, You } from "./sign";
 import { Floor, ToDo } from "./floor";
 import { Block, Book, River } from "./diary";
 import { Asked, Next, Refuse, SendOver, Visit } from "./care";
 import { Confirm, Desk, Late, Outcome, ToMove, Unfinished } from "./desk";
-import { Ask, Asks } from "./asks";
+import { Ask, Asks, Help } from "./asks";
 import { AddPhoto, Compare, Consent, Notice, PatientForm, People, Person, Rx, RxView, Session } from "./people";
-import { Advance, BillPanel, Join, PackPanel, PackSell, Sell, Till } from "./money";
+import { Advance, BillPanel, CloseDay, Join, PackPanel, PackSell, Sell, Till } from "./money";
 import { ItemEdit, ItemPanel, Shelf, StockIn } from "./stock";
 import { Links } from "./links";
 import { framed } from "./view";
@@ -40,9 +40,17 @@ function named(at: string): { view: string; panel: Panel | null } {
   if (kind && n) return { view: kind === "visit" ? "floor" : "people", panel: kind === "visit" ? { kind: "visit", id: n } : { kind: "person", id: n } };
   return { view: at, panel: null };
 }
+const PLACES: Record<string, string> = { leads: "Enquiries", calls: "Calls", packages: "Packages", members: "Members", referrals: "Referrals", reports: "Reports", spending: "Money out", team: "Team", settings: "Settings", record: "Record", backup: "Backup" };
+/** The name of the page, for the browser's tab and for people who listen. After a change of page the focus starts here, so the next step is its first button. */
+function Title({ say }: { say: string }) {
+  const { me } = useApp(), ref = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { ref.current?.focus({ preventScroll: true }); }, []);
+  useEffect(() => { document.title = `${say}, ${me.settings.clinic}`; return () => { document.title = me.settings.clinic; }; }, [say, me.settings.clinic]);
+  return <h1 className="sr" ref={ref} tabIndex={-1}>{say}</h1>;
+}
 const hash = () => { try { return location.hash.slice(1) || "floor"; } catch { return "floor"; } };
 function Shell({ leave }: { leave: (why: string) => void }) {
-  const [me, setMe] = useState<Me | null>(null), [version, setVersion] = useState(0), [start] = useState(() => named(hash())), [view, setView] = useState(start.view), [panel, setPanel] = useState<Panel | null>(start.panel), [note, setNote] = useState<Note | null>(null), [off, setOff] = useState(false), count = useRef(0);
+  const [me, setMe] = useState<Me | null>(null), [version, setVersion] = useState(0), [start] = useState(() => named(hash())), [view, setView] = useState(start.view), [panel, setPanel] = useState<Panel | null>(start.panel), [note, setNote] = useState<Note | null>(null), [bell, setBell] = useState<{ id: number; say: string; to: Panel } | null>(null), narrow = useNarrow(), [off, setOff] = useState(false), count = useRef(0);
   const refresh = useCallback(() => setVersion((n) => n + 1), []), out = useRef(leave);
   out.current = leave;
   useEffect(() => { line.send("/api/get", { name: "me" }, { quiet: version > 0 }).then((v) => { setMe(v as Me); setOff(false); }, (e: Refused) => (e.code === 401 ? out.current(e.message === "Sign in first." ? "" : e.message) : setOff(true))); }, [version]);
@@ -58,6 +66,7 @@ function Shell({ leave }: { leave: (why: string) => void }) {
     return () => { for (const e of ["pointerdown", "keydown"]) document.removeEventListener(e, touch, { capture: true }); clearInterval(t); document.removeEventListener("visibilitychange", back); window.removeEventListener("hashchange", move); };
   }, [refresh]);
   const tell = useCallback((say: string, bad = false, undo?: number) => { const id = ++count.current; setNote({ id, say, bad, ...(undo === undefined ? {} : { undo }) }); setTimeout(() => setNote((n) => (n?.id === id ? null : n)), undo ? 9000 : bad ? 7000 : 4500); }, []);
+  const ring = useCallback((say: string, to: Panel) => { const id = ++count.current; setBell({ id, say, to }); setTimeout(() => setBell((n) => (n?.id === id ? null : n)), 15_000); }, []);
   useEffect(() => { const hear = (e: Event) => tell(String((e as CustomEvent).detail)); window.addEventListener("say", hear); return () => window.removeEventListener("say", hear); }, [tell]);
   const go = useCallback((v: string) => { setView(v); setPanel(null); window.scrollTo({ top: 0 }); try { history.pushState(null, "", `#${v}`); } catch { /* a page inside another page may not change its address */ } }, []);
   const app = useMemo<Shared | null>(() => {
@@ -66,25 +75,26 @@ function Shell({ leave }: { leave: (why: string) => void }) {
       try { const v = (await line.send(path, path === "/api/do" ? input : { input }, o)) as Record<string, unknown>; if (typeof v["say"] === "string" && v["say"]) tell(v["say"], false, typeof v["undo"] === "number" ? v["undo"] : undefined); if ((input as { name?: string }).name !== "patient.opened") refresh(); return v; }
       catch (e) { const r = e as Refused; if (r.code === 401) out.current(r.message); else tell(r.message, true); return null; }
     };
-    return { me, version, refresh, go, post, tell, open: setPanel, close: () => setPanel(null), can: (r) => me.rights.includes(r), leave: () => out.current(""), do: (name, input = {}) => post("/api/do", { name, input }) as never };
-  }, [me, version, refresh, go, tell]);
+    return { me, version, refresh, go, post, tell, ring, open: setPanel, close: () => setPanel(null), can: (r) => me.rights.includes(r), leave: () => out.current(""), do: (name, input = {}) => post("/api/do", { name, input }) as never };
+  }, [me, version, refresh, go, tell, ring]);
   useEffect(() => { if (me) document.documentElement.dataset["motion"] = me.motion; }, [me?.motion]);
   if (!app || !me) return <div className="sign"><p className="hush" role="status">{off ? "The clinic server does not answer. Trying again…" : "One moment…"}</p></div>;
   const [main = "floor", sub] = view.split("/"), tabs = TABS.filter((t) => t[3](app.can)), here = tabs.some((t) => t[0] === main) ? main : "floor";
   return (
     <AppContext value={app}><MotionConfig reducedMotion={me.motion === "still" ? "always" : "user"} transition={springy}>
-      <div className="shell">
+      <div className="shell"><a className="skip" href="#main" onClick={(e) => { e.preventDefault(); document.querySelector<HTMLElement>("main h1")?.focus(); }}>Skip to the content</a>
         <nav className="rail" data-part="Rail" aria-label="Main">{tabs.map(([v, label, icon]) => <button key={v} aria-current={v === here ? "page" : undefined} onClick={() => go(v)}>{v === here && <motion.i layoutId="blob" className="blob" />}<Icon n={icon} size={24} /><span>{label}</span></button>)}</nav>
         <div className="body">
-          <header><strong className="brand">{me.settings.clinic}</strong>{app.can("patients") ? <Find /> : <span className="find" />}<button className="who-am" onClick={() => setPanel({ kind: "you" })}><Face name={me.name} tone={me.doctors.find((d) => d.id === me.id)?.tone} /><span><b>{me.name.replace(/^(Dr\. \S+).*/, "$1").split(" ").slice(0, 2).join(" ")}</b><span>{me.job}</span></span></button></header>
+          <header><strong className="brand">{me.settings.clinic}</strong>{app.can("patients") ? <Find /> : <span className="find" />}<Help /><button className="who-am" onClick={() => setPanel({ kind: "you" })}><Face name={me.name} tone={me.doctors.find((d) => d.id === me.id)?.tone} /><span><b>{narrow ? called(me.name) : me.name.replace(/^(Dr\. \S+).*/, "$1").split(" ").slice(0, 2).join(" ")}</b><span>{me.job}</span></span></button></header>
           <Strip off={off} />
-          <main key={here}>{here === "floor" ? <Floor /> : here === "time" ? <River day={sub} /> : here === "people" ? <People /> : here === "money" ? <Till /> : here === "stock" ? <Shelf /> : <More at={sub} />}</main>
+          <main key={here}><Title say={(here === "more" && PLACES[sub ?? ""]) || (tabs.find((t) => t[0] === here)?.[1] ?? "Today")} />{here === "floor" ? <Floor /> : here === "time" ? <River day={sub} /> : here === "people" ? <People /> : here === "money" ? <Till /> : here === "stock" ? <Shelf /> : <More at={sub} />}</main>
         </div>
       </div>
       <AnimatePresence>{panel && <Drawer key={JSON.stringify(panel)} close={() => setPanel(null)}><Inside p={panel} /></Drawer>}</AnimatePresence>
       <div className="toasts" role="status" aria-live="polite"><AnimatePresence mode="popLayout">
         {note && <motion.div key={note.id} className={note.bad ? "toast bad" : "toast"} initial={{ opacity: 0, y: -40, scale: 0.8 }} animate={note.bad ? { opacity: 1, y: 0, scale: 1, x: [0, -10, 9, -6, 3, 0] } : { opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, scale: 0.9, y: -20 }} transition={{ ...springy, x: { duration: 0.45 } }}>
           <Icon n={note.bad ? "alert" : "check"} /><span>{note.say}</span>{note.undo !== undefined ? <button onClick={() => { setNote(null); void app.do("undo", { id: note.undo }); }}>Undo</button> : <button onClick={() => setNote(null)}>OK</button>}</motion.div>}
+        {bell && panel?.kind !== "asks" && <motion.div key={bell.id} className="toast" initial={{ opacity: 0, y: -40, scale: 0.8 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, scale: 0.9, y: -20 }}><Icon n="help" /><span>{bell.say}</span><button onClick={() => { setPanel(bell.to); setBell(null); }}>Open</button></motion.div>}
       </AnimatePresence></div>
     </MotionConfig></AppContext>
   );
@@ -154,6 +164,7 @@ function Inside({ p }: { p: Panel }) {
     case "sendover": return <SendOver patient={p.patient} />;
     case "ask": return <Ask from={p} />;
     case "asks": return <Asks />;
+    case "closeday": return <CloseDay date={p.date} />;
     case "you": return <You />;
     case "notice": return <Notice />;
   }
