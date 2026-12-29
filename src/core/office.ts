@@ -1,3 +1,4 @@
+import { ONE_DUE } from "./flow";
 import { can, type Ctx, DEFAULTS, doctors, doctorsFor, door, log, patient, put, rights, ROLE, type Role, type Settings, settings, visitSql } from "./access";
 import { addDays, clock, date, daysFrom, digits, dmy, type Id, type In, int, isDate, list, need, no, opt, pick, plural, str, strs, type Val, weekday, yes } from "./kit";
 import { cards, services, STATUS } from "./diary";
@@ -77,7 +78,7 @@ export const officeGets = {
     const money = can(c, "money"), stock = can(c, "stock"), d = c.now.date;
     const flags = stock ? (await items(c, "active = 1")).filter((i) => i.flags.length && (c.me.role !== "reception" || i.kind !== "Consumable")) : [];
     return {
-      calls: can(c, "follow") ? await sum(c, `select count(*) n from follows f join patients p on p.id = f.patient where f.done is null and f.date <= ? and p.active = 1 and ${c.me.role === "tenant" ? `p.tenant = ${c.me.id}` : c.me.role === "doctor" ? "p.tenant is null" : "true"} and ${money ? "true" : "f.kind not in ('due','pack','member')"}`, d) : 0,
+      calls: can(c, "follow") ? await sum(c, `select count(*) n from follows f join patients p on p.id = f.patient where f.done is null and f.date <= ? and p.active = 1 and ${ONE_DUE} and ${c.me.role === "tenant" ? `p.tenant = ${c.me.id}` : c.me.role === "doctor" ? "p.tenant is null" : "true"} and ${money ? "true" : "f.kind not in ('due','pack','member')"}`, d) : 0,
       collected: money ? (await closing(c, d)).collected : 0, dues: money ? await sum(c, `select coalesce(sum(x), 0) n from (select ${DUE} as x from invoices i) where x > 0`) : 0,
       stock: flags.slice(0, 6).map((i) => ({ id: i.id, name: i.name, say: FLAG[i.flags[0] ?? "low"] })), alerts: flags.length,
       leads: can(c, "leads") ? await sum(c, "select count(*) n from leads where next <= ? and status not in ('converted','lost')", d) : 0,

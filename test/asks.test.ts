@@ -319,7 +319,7 @@ test("packages and memberships: the call before the end comes, moves and goes", 
   expect(await calls("member", m)).toEqual([]);
 });
 test("Today names the newest request from the website, and the owner sets when someone is late", async () => {
-  await start();
+  await start(); await c.app.db.run("delete from leads where source = 'Website'");
   expect(await who.reception.get("home")).toMatchObject({ request: null, requests: 0 });
   const add = (name: string, day: string | null, part: string) => c.app.db.run("insert into leads (name, mobile, interest, source, status, made, service, day, part) values (?,'00000 00000','','Website','new',?,3,?,?)", name, c.app.now().at, day, part);
   const a = await add("Asha Web", null, "");

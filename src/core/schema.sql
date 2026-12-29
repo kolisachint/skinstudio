@@ -146,7 +146,7 @@ create trigger if not exists audit_fixed before update on audit begin select rai
 create trigger if not exists invoices_keep before delete on invoices begin select raise(abort, 'Bills are cancelled, not deleted'); end;
 create trigger if not exists payments_keep before delete on payments begin select raise(abort, 'Payments are refunded, not deleted'); end;
 create trigger if not exists rx_fixed before update of lines, advice, diagnosis, complaint, notes, follow, doctor, patient on rx begin select raise(abort, 'A final prescription is locked'); end;
-create table if not exists undos (id integer primary key, user integer not null references users, tbl text not null, row integer not null, before text, after text not null, say text not null, at integer not null) strict;
+create table if not exists undos (id integer primary key, user integer not null references users, tbl text not null, row integer not null, before text, after text not null, say text not null, at integer not null, more text not null default '[]') strict;
 create table if not exists backups (id integer primary key, at text not null, file text not null, bytes integer not null, how text not null, tested text) strict;
 -- A private link for one thing of one patient. Only a print of the key and of the code is kept, so nobody can read a working link out of the database.
 create table if not exists links (
