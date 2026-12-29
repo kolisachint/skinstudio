@@ -27,7 +27,8 @@ create table if not exists patients (
   id integer primary key, no text not null unique, name text not null, mobile text not null, alt text not null default '',
   dob text, age integer, age_on text, gender text not null check (gender in ('F','M','X')), address text not null default '', job text not null default '', employer text not null default '',
   allergies text not null default '[]', history text not null default '', concern text not null default '', source text not null default 'Walk-in', referrer text not null default '',
-  guardian text not null default '', guardian_ok text, notice text, tenant integer references users, active integer not null default 1, since text not null, erased text
+  guardian text not null default '', guardian_ok text, notice text, tenant integer references users, active integer not null default 1, since text not null, erased text,
+  asked text, asked_by integer references users
 ) strict;
 create index if not exists patients_name on patients (lower(name));
 create index if not exists patients_mobile on patients (mobile);
@@ -38,7 +39,8 @@ create table if not exists appts (
   id integer primary key, patient integer not null references patients, doctor integer not null references doctors, room integer not null references rooms, machine integer references machines,
   service integer not null references services, date text not null, start integer not null, mins integer not null,
   status text not null check (status in ('booked','confirmed','arrived','inroom','done','noshow','cancelled')),
-  walkin integer not null default 0, pack integer references packs, invoice text references invoices, note text not null default '', by integer references users, began integer
+  walkin integer not null default 0, pack integer references packs, invoice text references invoices, note text not null default '', by integer references users, began integer,
+  why text not null default '', coming text not null default '', wants text not null default '', away text
 ) strict;
 create index if not exists appts_day on appts (date, start);
 create index if not exists appts_patient on appts (patient);
@@ -113,9 +115,11 @@ create index if not exists moves_item on moves (item);
 -- `by` is empty when the person wrote through the website.
 create table if not exists leads (
   id integer primary key, name text not null, mobile text not null, interest text not null default '', source text not null, status text not null check (status in ('new','contacted','booked','visited','converted','lost')),
-  next text, note text not null default '', offers integer not null default 0, patient integer references patients, made text not null, by integer references users
+  next text, note text not null default '', offers integer not null default 0, patient integer references patients, made text not null, by integer references users,
+  service integer references services, day text, part text not null default '', tries integer not null default 0
 ) strict;
-create table if not exists follows (id integer primary key, patient integer not null references patients, why text not null, date text not null, done text, by integer references users) strict;
+create table if not exists follows (id integer primary key, patient integer not null references patients, why text not null, date text not null, done text, by integer references users,
+  kind text not null default 'care', ref text not null default '', result text not null default '', note text not null default '') strict;
 create index if not exists follows_date on follows (date);
 create table if not exists messages (id integer primary key, name text not null, body text not null, promo integer not null default 0) strict;
 
@@ -150,3 +154,21 @@ create table if not exists links (
   made text not null, by integer not null references users, ends text not null, tries integer not null default 0, opened text, closed text
 ) strict;
 create index if not exists links_patient on links (patient);
+
+-- ---------- hand-overs between people ----------
+-- One question or request from one person of the team to another. docs/WORKFLOWS.md lists the kinds and who sees each.
+create table if not exists asks (
+  id integer primary key, kind text not null, by integer references users, to_user integer references users, to_role text not null default '', urgent integer not null default 0, say text not null default '',
+  patient integer references patients, appt integer references appts, invoice text references invoices, item integer references items, ref text not null default '',
+  made text not null, status text not null default 'open' check (status in ('open','coming','answered','closed')), taken integer references users,
+  answer text not null default '', yes integer, answered text, used text, closed text
+) strict;
+create index if not exists asks_status on asks (status);
+-- What the doctor wants next for a patient. Reception reads this and never the notes.
+create table if not exists nexts (
+  id integer primary key, patient integer not null references patients, appt integer references appts, service integer not null references services, sessions integer not null default 1, date text, today integer not null default 0,
+  by integer not null references users, made text not null, status text not null default 'open' check (status in ('open','booked','dropped')), booked integer references appts
+) strict;
+create index if not exists nexts_patient on nexts (patient);
+create table if not exists lates (id integer primary key, doctor integer not null references doctors, date text not null, mins integer not null, unique (doctor, date)) strict;
+create table if not exists closings (id integer primary key, date text not null unique, expected integer not null, counted integer not null, note text not null default '', by integer not null references users, at text not null) strict;

@@ -8,12 +8,12 @@ export interface User { id: Id; name: string; role: Role }
 export interface Ctx { db: Db; me: User; now: Now }
 
 export type Right =
-  | "patients" | "edit" | "diary" | "book" | "clinical" | "rx" | "session" | "money" | "leads" | "stock" | "stockIn" | "follow" | "owner";
+  | "patients" | "edit" | "diary" | "book" | "clinical" | "rx" | "session" | "money" | "leads" | "stock" | "stockIn" | "follow" | "desk" | "owner";
 const RIGHTS: Record<Role, Right[]> = {
-  owner: ["patients", "edit", "diary", "book", "clinical", "rx", "session", "money", "leads", "stock", "stockIn", "follow", "owner"],
+  owner: ["patients", "edit", "diary", "book", "clinical", "rx", "session", "money", "leads", "stock", "stockIn", "follow", "desk", "owner"],
   doctor: ["patients", "edit", "diary", "book", "clinical", "rx", "session", "follow"],
   tenant: ["patients", "edit", "diary", "book", "clinical", "rx", "follow"],
-  reception: ["patients", "edit", "diary", "book", "money", "leads", "stock", "follow"],
+  reception: ["patients", "edit", "diary", "book", "money", "leads", "stock", "follow", "desk"],
   staff: ["diary", "session", "stock", "stockIn"],
 };
 export const rights = (role: Role): Right[] => RIGHTS[role];
@@ -31,7 +31,7 @@ export async function open<T>(d: Door<T>, c: Ctx, i: In): Promise<T> {
 export const DEFAULTS = {
   clinic: "The Skin Studio", address: "", phone: "", gstin: "",
   open: 600, close: 1140, closed: ["Sunday"] as string[],
-  idle: 15, staffDiscount: 5, gstIncluded: true, rxDays: 90, recordYears: 3,
+  idle: 15, lateCall: 15, lateMove: 30, staffDiscount: 5, gstIncluded: true, rxDays: 90, recordYears: 3,
   sources: ["Walk-in", "BNI", "Existing client", "IT camp", "WhatsApp", "Social media", "Google", "Website", "Tenant doctor", "Other"] as string[],
   expenseKinds: ["Rent", "Salaries", "Electricity", "Supplies", "Machine service", "Marketing", "Medical waste", "Other"] as string[],
   // The owner's decisions from docs/RULES.md. Each starts as the prototype had it.

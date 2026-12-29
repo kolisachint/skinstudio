@@ -6,12 +6,14 @@ import { stockActs, stockGets } from "./stock";
 import { billActs, billGets } from "./bills";
 import { peopleActs, peopleGets } from "./people";
 import { officeActs, officeGets } from "./office";
+import { askActs, askGets } from "./asks";
+import { flowActs, flowGets } from "./flow";
 import { linkActs, linkGets } from "./links";
 
 // Every read and every action of the app, by name. The server and the try-out page call the same list.
 
-export const gets = { ...diaryGets, ...visitGets, ...consentGets, ...stockGets, ...billGets, ...peopleGets, ...officeGets, ...linkGets };
-export const acts = { ...diaryActs, ...visitActs, ...consentActs, ...stockActs, ...billActs, ...peopleActs, ...officeActs, ...linkActs };
+export const gets = { ...diaryGets, ...visitGets, ...consentGets, ...stockGets, ...billGets, ...peopleGets, ...officeGets, ...linkGets, ...askGets, ...flowGets };
+export const acts = { ...diaryActs, ...visitActs, ...consentActs, ...stockActs, ...billActs, ...peopleActs, ...officeActs, ...linkActs, ...askActs, ...flowActs };
 export type Gets = typeof gets;
 export type Acts = typeof acts;
 export type Out<D> = D extends Door<infer T> ? Awaited<T> : never;
