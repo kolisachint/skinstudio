@@ -9,7 +9,7 @@ import { Icon } from "./icons";
 // Asking a colleague for help, from any screen, and answering.
 
 /** `about` says in a few words what goes along. `back` is where the person was before. */
-export interface AskFrom { kind: "ask"; what?: "help" | "sale" | "refund" | "order"; to?: number | string; appt?: number; patient?: number; invoice?: string; item?: number; about?: string; qty?: number; back?: Panel }
+export interface AskFrom { kind: "ask"; what?: "help" | "sale" | "refund" | "order"; to?: number | string; appt?: number; patient?: number; invoice?: string; item?: number; about?: string; say?: string; qty?: number; back?: Panel }
 
 const TO: Record<string, string> = { "Anyone free": "anyone free", Owner: "the owner", Doctor: "the doctors", Reception: "reception", "Treatment staff": "the treatment staff", "Tenant doctor": "the tenant doctor" };
 /** Where a request stands, in plain words for the person who made it. */
@@ -52,7 +52,7 @@ const TEAM: Partial<Record<Role | "any", string>> = { owner: "The owner", doctor
 /** Whether what goes along opens for this job. A bill needs the money page and an item the stock page. */
 const opens = (role: Role, a: AskFrom): boolean => (a.invoice ? rights(role).includes("money") : a.item ? rights(role).includes("stock") : a.appt !== undefined || rights(role).includes("patients"));
 export function Ask({ from }: { from: AskFrom }) {
-  const app = useApp(), { me, can } = app, what = from.what ?? "help", q = useGet(what === "help" ? "asks" : null), [to, setTo] = useState<number | string>(from.to ?? "any"), [say, setSay] = useState(""), [qty, setQty] = useState(""), [urgent, setUrgent] = useState(false), [tied, setTied] = useState(true), [busy, run] = useSend();
+  const app = useApp(), { me, can } = app, what = from.what ?? "help", q = useGet(what === "help" ? "asks" : null), [to, setTo] = useState<number | string>(from.to ?? "any"), [say, setSay] = useState(from.say ?? ""), [qty, setQty] = useState(""), [urgent, setUrgent] = useState(false), [tied, setTied] = useState(true), [busy, run] = useSend();
   const about = from.about ?? (from.appt ? "This visit" : from.patient ? "This patient" : from.invoice ? `Bill ${from.invoice}` : from.item ? "This item" : ""), done = (r: unknown) => { if (r) { if (from.back) app.open(from.back); else app.close(); } };
   const send = (e: FormEvent) => { e.preventDefault(); void run(async () => done(what === "sale" ? await app.do("ask.sale", { patient: from.patient, item: from.item, say, qty: from.qty ?? 1 }) : what === "refund" ? await app.do("ask.refund", { invoice: from.invoice, say }) : what === "order" ? await app.do("ask.order", { item: from.item, say, ...(qty.trim() ? { qty: whole(qty) } : {}) })
     : await app.do("ask.make", { to, say, urgent, ...(tied ? { appt: from.appt, patient: from.patient, invoice: from.invoice, item: from.item } : {}) }))); };
