@@ -4,7 +4,7 @@ import type { Card } from "../core/diary";
 import { STATUS } from "../core/words";
 import { addDays, clock, dmy, initials, plural, weekday } from "../core/kit";
 import { type Panel, useApp, useGet, useNow, useSend } from "./client";
-import { Allergy, Because, Choose, Chips, Days, Empty, Face, Field, fine, first, Form, Tick, useFresh, Wait, whole, Who } from "./bits";
+import { Allergy, Because, Choose, Chips, Days, Empty, Face, Field, fine, first, More, Form, Tick, useFresh, useNarrow, Wait, whole, Who } from "./bits";
 import { Key, Path, step, under } from "./floor";
 import { Ring } from "./people";
 import { Icon } from "./icons";
@@ -24,8 +24,8 @@ export function River({ day: start }: { day?: string | undefined }) {
   const lanes: { key: string; name: string; date: string; doctor?: number; away: Away[]; list: Card[] }[] = week
     ? (w.data?.days ?? []).map((x) => ({ key: x.date, name: `${weekday(x.date).slice(0, 3)} ${dmy(x.date).slice(0, 5)}`, date: x.date, ...(by === "doctor" && one ? { doctor: one.id } : {}), away: x.away, list: visits.filter((a) => a.date === x.date) }))
     : all.map((l) => ({ key: String(l.id), name: l.name, date, ...(by === "doctor" ? { doctor: l.id } : {}), away: by === "doctor" ? d.data?.away[l.id] ?? [] : [], list: visits.filter((a) => a[by] === l.id) }));
-  const ready = lanes.length > 0;
-  useEffect(() => { const el = box.current; if (el) el.scrollLeft = ((now.min - O) / SPAN) * el.scrollWidth - el.clientWidth / 2; }, [ready]);
+  const ready = d.data !== undefined && !week && date === now.date, narrow = useNarrow();
+  useEffect(() => { const el = box.current; if (el && ready) el.scrollLeft = ((now.min - O) / SPAN) * el.scrollWidth - el.clientWidth / 2; }, [ready]);
   const drop = async (a: Card, i: PanInfo): Promise<boolean> => {
     const el = box.current?.querySelector<HTMLElement>(".track");
     if (!el) return false;
@@ -38,13 +38,13 @@ export function River({ day: start }: { day?: string | undefined }) {
     <>
       <div className="bar-top">
         <Days value={date} set={setDate} back={2} ahead={7} />
-        <div className="seg" role="group" aria-label="Day or week">{([false, true] as const).map((x) => <button key={String(x)} aria-pressed={week === x} onClick={() => setWeek(x)}>{week === x && <motion.i layoutId="span" className="blob" />}<span>{x ? "Week" : "Day"}</span></button>)}</div>
-        {me.machines.length > 0 && <div className="seg" role="group" aria-label="Lanes">{(["doctor", "room", "machine"] as const).map((x) => <button key={x} aria-pressed={by === x} onClick={() => { setBy(x); setPick(null); }}>{by === x && <motion.i layoutId="by" className="blob" />}<span>{x[0]?.toUpperCase()}{x.slice(1)}</span></button>)}</div>}
+        <div className="seg span" role="group" aria-label="Day or week">{([false, true] as const).map((x) => <button key={String(x)} aria-pressed={week === x} onClick={() => setWeek(x)}>{week === x && <motion.i layoutId="span" className="blob" />}<span>{x ? "Week" : "Day"}</span></button>)}</div>
+        {me.machines.length > 0 && <div className="seg by" role="group" aria-label="Lanes">{(["doctor", "room", "machine"] as const).map((x) => <button key={x} aria-pressed={by === x} onClick={() => { setBy(x); setPick(null); }}>{by === x && <motion.i layoutId="by" className="blob" />}<span>{x[0]?.toUpperCase()}{x.slice(1)}</span></button>)}</div>}
         {can("book") && <button className="btn" onClick={() => open({ kind: "book", date: date < now.date ? now.date : date })}><Icon n="plus" />Book</button>}
       </div>
       {week && all.length > 1 && one && <div className="under"><Chips from={all.map((x) => [x.id, x.name] as const)} value={one.id} set={setPick} label={`Whose week, by ${by}`} /></div>}
       <Wait q={q}><div className={`river ${week ? "week" : ""}`} ref={box} data-part="River">
-        <div className="track" style={{ minWidth: Math.max(1130, SPAN * 2.1) }}>
+        <div className="track" style={{ minWidth: narrow ? SPAN * 3 : Math.max(1130, SPAN * 2.1) }}>
           <div className="hours">{hours.map((h) => <span key={h} style={{ left: pct(h - O) }}>{clock(h).replace(":00", "")}</span>)}</div>
           {(week ? lanes.some((l) => l.date === now.date) : date === now.date) && now.min >= O && now.min <= C && !week && <div className="nowline" style={{ left: pct(now.min - O) }}><b>Now</b></div>}
           <LayoutGroup>
@@ -139,9 +139,8 @@ export function Visit({ id }: { id: number }) {
           {a.hold && <Empty>{a.hold}.</Empty>}
           {a.status === "booked" && can("book") && !a.late && <button className="btn ghost" onClick={() => void app.do("visit.confirm", { id })}>They confirmed</button>}
           {a.invoice && can("money") && <button className="btn ghost" onClick={() => open({ kind: "bill", id: a.invoice ?? "" })}>{a.due > 0 ? "Take the payment" : "Open the bill"}</button>}
-          {live && <button className="btn ghost" onClick={() => setMoving(true)}>Move to another time</button>}
-          {can("patients") && <button className="btn ghost" onClick={() => open({ kind: "person", id: a.patient })}>Open patient</button>}
-          {live && <div className="two">{early && a.late && <button className="btn ghost" onClick={() => run(async () => { if (await app.do("visit.close", { id, as: "noshow" })) app.close(); })}>Did not come</button>}<button className="btn ghost" onClick={() => run(async () => { if (await app.do("visit.close", { id, as: "cancelled" })) app.close(); })}>Cancel visit</button></div>}
+          {can("patients") && <div className="two">{live && <button className="btn ghost" onClick={() => setMoving(true)}>Move</button>}<button className="btn ghost" onClick={() => open({ kind: "person", id: a.patient })}>Open patient</button></div>}
+          {live && <More say="Did not come, or cancel"><div className="two">{early && a.late && <button className="btn ghost" onClick={() => run(async () => { if (await app.do("visit.close", { id, as: "noshow" })) app.close(); })}>Did not come</button>}<button className="btn ghost" onClick={() => run(async () => { if (await app.do("visit.close", { id, as: "cancelled" })) app.close(); })}>Cancel visit</button></div></More>}
         </div>}
       {r && <div className="facts" data-part="Session"><h3>Session record</h3><dl>{([["Area", r["area"]], ["Done by", r["operatorName"]], ["Energy", r["energy"]], ["Pulse", r["pulse"]], ["Passes", r["passes"]], ["Shots", r["shots"]], ["Skin", r["skin"]], ["What happened", r["adverse"]], ["Note", r["note"]], ["Next session", r["next"] ? dmy(String(r["next"])) : ""]] as const).filter((x) => x[1]).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl></div>}
       {a.note && <p>{a.note}{a.by ? <span className="hush"> {a.by}</span> : null}</p>}

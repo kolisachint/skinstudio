@@ -67,7 +67,7 @@ export async function build(k: Kind): Promise<string> {
       await put(p.id === "home" ? "index.html" : `${p.id}/index.html`, page({ title: p.id === "home" ? p.title : `${p.title}, The Skin Studio`, about: esc(p.about), class: p.class ?? "", up, body, scripts: load("site", up) + (p.script ? load(p.script, up) : "") }));
     }
     if (proto) {
-      const app = (await Bun.file("src/web/index.html").text()).replace(/<script type="module">__JS__<\/script>/, "");
+      const app = (await Bun.file("src/web/index.html").text()).replace(/<script type="module">__JS__<\/script>/, "").replace("__FIRST__", () => first);
       const face = `@font-face{font-family:Gabarito;font-weight:400 900;font-display:swap;src:url(../${fontAt}) format("woff2")}\n`, style = await put(`assets/app-${hash(await Bun.file("src/web/style.css").text())}.css`, face.replace("../assets/", "") + small(await Bun.file("src/web/style.css").text()));
       await put("app/index.html", app.replace("<style>__CSS__</style>", `<link rel="stylesheet" href="../${style}">`).replace("<head>", '<head>\n<meta name="robots" content="noindex, nofollow">').replace("</head>", `<link rel="preload" href="../${wasm}" as="fetch" crossorigin>${load("main", "../", true)}</head>`));
       await put(".nojekyll", "");

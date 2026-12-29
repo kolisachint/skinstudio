@@ -7,12 +7,13 @@ import { type App as Shared, AppContext, forget, line, type Me, type Note, type 
 import { Drawer, Face, springy } from "./bits";
 import { Icon, type IconName } from "./icons";
 import { Door, type State, theme, You } from "./sign";
-import { Floor } from "./floor";
+import { Floor, ToDo } from "./floor";
 import { Block, Book, River, Visit } from "./diary";
 import { AddPhoto, Compare, Consent, Notice, PatientForm, People, Person, Rx, RxView, Session } from "./people";
 import { Advance, BillPanel, Join, PackPanel, PackSell, Sell, Till } from "./money";
 import { ItemEdit, ItemPanel, Shelf, StockIn } from "./stock";
 import { Links } from "./links";
+import { framed } from "./view";
 import { CallPanel, Convert, Expense, LeadPanel, Message, More, Refer, SendMany } from "./more";
 import { MemberPlanPanel, PlanPanel, ServicePanel, TemplatePanel, TextPanel, UserPanel } from "./admin";
 
@@ -137,9 +138,10 @@ function Inside({ p }: { p: Panel }) {
     case "text": return <TextPanel id={p.id} />;
     case "template": return <TemplatePanel id={p.id} />;
     case "link": return <Links from={p} />;
+    case "todo": return <ToDo />;
     case "you": return <You />;
     case "notice": return <Notice />;
   }
 }
 theme.apply(theme.get());
-createRoot(document.getElementById("root") as HTMLElement).render(<Root />);
+if (!await framed()) createRoot(document.getElementById("root") as HTMLElement).render(<Root />);

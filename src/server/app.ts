@@ -130,11 +130,12 @@ export async function createApp(o: Options) {
   }
 
   // ---------- requests ----------
-  const HEAD = { "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "x-frame-options": "DENY" };
+  const HEAD = { "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "x-frame-options": "SAMEORIGIN" };
   const json = (v: unknown, status = 200, more: Record<string, string> = {}) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json; charset=utf-8", ...HEAD, ...more } });
   const page = o.page ?? "<!DOCTYPE html><title>The Skin Studio</title>", zipped = Bun.gzipSync(page), small = brotliCompressSync(page, { params: { [constants.BROTLI_PARAM_QUALITY]: 9 } }), tag = `"${sha(page).slice(0, 24)}"`;
-  const script = /<script type="module">([\s\S]*?)<\/script>/.exec(page)?.[1] ?? "";
-  const CSP = `default-src 'none'; script-src 'sha256-${createHash("sha256").update(script).digest("base64")}'; style-src 'unsafe-inline'; font-src data:; img-src data: blob:; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'`;
+  const scripts = [...page.matchAll(/<script(?: type="module")?>([\s\S]*?)<\/script>/g)].map((m) => `'sha256-${createHash("sha256").update(m[1] ?? "").digest("base64")}'`).join(" ");
+  // Only the app itself may show the app in a frame, for the desktop size on a phone.
+  const CSP = `default-src 'none'; script-src ${scripts}; style-src 'unsafe-inline'; font-src data:; img-src data: blob:; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-src 'self'; frame-ancestors 'self'`;
   function home(r: Request): Response {
     const h: Record<string, string> = { ...HEAD, "cache-control": "no-cache", etag: tag, "content-type": "text/html; charset=utf-8", "content-security-policy": CSP, "permissions-policy": "camera=(self), microphone=(), geolocation=()", "strict-transport-security": "max-age=31536000", vary: "accept-encoding" };
     if (r.headers.get("if-none-match") === tag) return new Response(null, { status: 304, headers: h });

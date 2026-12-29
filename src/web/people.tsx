@@ -3,7 +3,7 @@ import { type PointerEvent, type ReactNode, useEffect, useRef, useState } from "
 import type { RxLine } from "../core/people";
 import { addDays, clock, daysFrom, digits, dmy, inr, plural } from "../core/kit";
 import { type Panel, save, useApp, useGet, useNow, useOnce, useSend } from "./client";
-import { Allergy, Area, Because, Chips, Choose, Empty, Face, Field, Form, Open, same, springy, Tick, Wait, whole } from "./bits";
+import { Allergy, Area, Because, Chips, Choose, Empty, Face, Field, Form, More, Open, same, springy, Tick, Wait, whole } from "./bits";
 import { Icon } from "./icons";
 import { printPage } from "./print";
 
@@ -13,13 +13,14 @@ export function People() {
   const { open, can } = useApp(), [q, setQ] = useState(""), [all, setAll] = useState(false), [limit, setLimit] = useState(60), g = useGet("patients", { q, all, limit }), intro = useOnce("people");
   return (
     <>
-      <div className="bar-top"><input className="sift" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={g.data ? `Find among ${plural(g.data.n, "patient")}` : "Find a patient"} aria-label="Find a patient" autoComplete="off" />
-        {can("edit") && <Tick on={all} set={setAll}>Closed files too</Tick>}{can("edit") && <button className="btn" onClick={() => open({ kind: "new" })}><Icon n="plus" />New patient</button>}</div>
+      <div className="bar-top solo"><input className="sift" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={g.data ? `Find among ${plural(g.data.n, "patient")}` : "Find a patient"} aria-label="Find a patient" autoComplete="off" />
+        {can("edit") && <button className="btn" onClick={() => open({ kind: "new" })}><Icon n="plus" />New patient</button>}</div>
       <Wait q={g}><div className="crowd" data-part="Patients">{g.data?.list.map((p, i) => (
-        <motion.button key={p.id} className={`person ${p.here ? "here tone-coral" : ""} ${p.active ? "" : "off"}`} initial={intro ? { opacity: 0, scale: 0.7, y: 24 } : false} animate={{ opacity: 1, scale: 1, y: 0 }} transition={{ ...springy, delay: intro ? Math.min(i * 0.02, 0.4) : 0 }} whileTap={{ scale: 0.96 }} onClick={() => open({ kind: "person", id: p.id })}>
-          <Face name={p.name} flag={p.flag} /><b>{p.name}</b><span>{p.here ? (p.here === "inroom" ? "In the clinic, in room" : "In the clinic, waiting") : p.concern || p.mobile}</span>{p.due > 0 && <em>{inr(p.due)} due</em>}{!p.active && <em>Closed</em>}</motion.button>))}</div>
+        <motion.button key={p.id} className={`person ${p.here ? `here tone-${p.tone || "coral"}` : ""} ${p.active ? "" : "off"}`} initial={intro ? { opacity: 0, scale: 0.7, y: 24 } : false} animate={{ opacity: 1, scale: 1, y: 0 }} transition={{ ...springy, delay: intro ? Math.min(i * 0.02, 0.4) : 0 }} whileTap={{ scale: 0.96 }} onClick={() => open({ kind: "person", id: p.id })}>
+          <Face name={p.name} flag={p.flag} /><b>{p.name}</b><span>{p.here ? (p.here === "inroom" ? "In room" : "Waiting") : p.concern || p.mobile}</span>{p.due > 0 && <em>{inr(p.due)} due</em>}{!p.active && <em>Closed</em>}</motion.button>))}</div>
         {g.data?.list.length === 0 && <Empty>No patient matches “{q}”.</Empty>}
-        {g.data && g.data.list.length >= limit && <button className="btn ghost" onClick={() => setLimit(limit + 60)}>Show more</button>}</Wait>
+        {g.data && g.data.list.length >= limit && <button className="btn ghost" onClick={() => setLimit(limit + 60)}>Show more</button>}
+        {can("edit") && <button className="link" onClick={() => setAll(!all)}>{all ? "Hide the closed files" : "Show closed files too"}</button>}</Wait>
     </>
   );
 }
@@ -49,9 +50,10 @@ export function Person({ id }: { id: number }) {
       <div className="stack">
         {p.writes && p.active && <Open to={{ kind: "rx", patient: id }} icon="pen" quiet={false}>Write a prescription</Open>}
         <div className="two">{can("book") && p.active && <Open to={{ kind: "book", who: id }}>Book a visit</Open>}{can("money") && bill && <Open to={{ kind: "bill", id: bill.id }}>Take {inr(bill.due)}</Open>}</div>
-        {can("money") && !p.tenant && p.active && <div className="two"><Open to={{ kind: "sell", who: id }}>New bill</Open><Open to={{ kind: "packsell", who: id }}>Sell a package</Open></div>}
+        <More say="More for this patient">{can("money") && !p.tenant && p.active && <div className="two"><Open to={{ kind: "sell", who: id }}>New bill</Open><Open to={{ kind: "packsell", who: id }}>Sell a package</Open></div>}
         {can("edit") && <div className="two"><Open to={{ kind: "edit", id }}>Edit details</Open>{can("leads") && p.mobile && <Open to={{ kind: "message", patient: id, name: p.name, mobile: p.mobile }}>Message</Open>}</div>}
         {can("edit") && p.active && <Open to={{ kind: "link", patient: id, name: p.name, mobile: p.mobile ?? "" }}>Send a private link</Open>}
+        {can("follow") && <Open to={{ kind: "call", patient: id }} icon="calls">Remind to call</Open>}</More>
       </div>
       {p.due > 0 && <p className="due">{inr(p.due)} due in all</p>}
       {p.advance > 0 && <button className="row" onClick={() => open({ kind: "advance", patient: id })}><span><b>{inr(p.advance)} paid in advance</b><span>Use it on the next bill</span></span></button>}
@@ -64,7 +66,6 @@ export function Person({ id }: { id: number }) {
         {story.map((m, i) => { const to = tap(m), inner = <><time>{dmy(m.date)}{m.kind === "visit" ? `, ${clock(m.time)}` : ""}</time><b>{m.title}</b><span>{m.detail}</span></>; return <motion.li key={m.key} className={m.kind} initial={intro ? { opacity: 0, x: 24 } : false} animate={{ opacity: 1, x: 0 }} transition={{ ...springy, delay: intro ? Math.min(i * 0.05, 0.4) : 0 }}>{to ? <button onClick={() => open(to)}>{inner}</button> : inner}</motion.li>; })}
         {p.story.length === 0 && <li>Nothing yet. This is a new patient.</li>}</ol>
       {p.story.length > 8 && !more && <button className="btn ghost" onClick={() => setMore(true)}>Show all {p.story.length}</button>}
-      {can("follow") && <Open to={{ kind: "call", patient: id }} icon="calls">Remind to call</Open>}
       {can("owner") && <><details className="fold"><summary>Who used this file</summary><ul className="log">{p.log.map((l) => <li key={l.id}><b>{l.who}</b> {l.what}, {dmy(l.at)} {l.at.slice(11)}</li>)}</ul></details>
         <details className="fold"><summary>This person's data</summary><div className="stack">
           <button className="btn ghost" onClick={async () => { const r = await app.do("patient.file", { id }); if (r) save(r.name, new Blob([r.html], { type: "text/html" })); }}>Export everything we hold</button>

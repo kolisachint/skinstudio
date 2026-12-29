@@ -3,19 +3,22 @@ import { type ReactNode, useState } from "react";
 import { addDays, daysFrom, dmy, inr, plural } from "../core/kit";
 import { type Export, EXPORTS, MODES } from "../core/words";
 import { save, useApp, useGet, useNow, useOnce, useSend } from "./client";
-import { Because, Chips, Choose, Count, DateBox, Empty, Face, Field, Area, Form, Open, paise, same, springy, Tick, Wait, waLink, Who } from "./bits";
+import { Because, Chips, Choose, Count, DateBox, Empty, Face, Field, Area, Form, Open, paise, same, springy, Tick, useNarrow, Wait, waLink, Who } from "./bits";
 import { PatientForm, Ring } from "./people";
 import { Admin, ADMIN } from "./admin";
-import { Icon } from "./icons";
+import { Icon, type IconName } from "./icons";
 
 // Everything that is not part of every hour: enquiries, calls, packages, members, referrals, reports and money out.
 
 const PLACES = [
   ["leads", "Enquiries", "leads"], ["calls", "Calls", "follow"], ["packages", "Packages", "money"], ["members", "Members", "money"], ["referrals", "Referrals", "leads"], ["reports", "Reports", "owner"], ["spending", "Money out", "owner"],
 ] as const;
+const ICONS: Record<string, IconName> = { leads: "people", calls: "calls", packages: "today", members: "check", referrals: "you", reports: "money", spending: "money", team: "you", settings: "lock", backup: "lock", record: "info" };
 export function More({ at }: { at: string | undefined }) {
   const { can, go } = useApp(), all = [...PLACES, ...ADMIN].filter((p) => can(p[2])), here = all.find((p) => p[0] === at)?.[0] ?? all[0]?.[0];
   const view: Record<string, ReactNode> = { leads: <Leads />, calls: <Calls />, packages: <Packages />, members: <Members />, referrals: <Referrals />, reports: <Reports />, spending: <Spending /> };
+  // A phone shows the list of places first. One tap opens a place, and one tap goes back.
+  if (useNarrow()) { const on = all.find((p) => p[0] === at); return on ? <><div className="back-top"><button className="btn small ghost" onClick={() => go("more")}><Icon n="back" size={20} />More</button><h2>{on[1]}</h2></div>{view[on[0]] ?? <Admin at={on[0]} />}</> : <div className="places">{all.map(([k, t]) => <button key={k} onClick={() => go(`more/${k}`)}><Icon n={ICONS[k] ?? "more"} size={26} /><b>{t}</b></button>)}</div>; }
   return <><div className="tabs" role="tablist" aria-label="More" ref={(el) => { const on = el?.querySelector<HTMLElement>("[aria-selected=true]"); if (el && on) el.scrollLeft = on.offsetLeft - el.clientWidth / 2 + on.clientWidth / 2; }}>{all.map(([k, t]) => <button key={k} role="tab" aria-selected={k === here} onClick={() => go(`more/${k}`)}>{k === here && <motion.i layoutId="tab" className="blob" />}<span>{t}</span></button>)}</div>{view[here ?? ""] ?? <Admin at={here ?? ""} />}</>;
 }
 

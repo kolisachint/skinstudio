@@ -16,7 +16,7 @@ export function Till() {
   const top = Math.max(1, ...Object.values(g.modes)), open_ = all ? g.open : g.open.slice(0, 8);
   return (
     <>
-      <div className="bar-top"><Days value={on} set={(d) => setOn(d > now ? now : d)} back={6} ahead={0} /><button className="btn" onClick={() => open({ kind: "sell" })}><Icon n="plus" />New bill</button></div>
+      <div className="bar-top till-top"><Days value={on} set={(d) => setOn(d > now ? now : d)} back={6} ahead={0} /><button className="btn" onClick={() => open({ kind: "sell" })}><Icon n="plus" />New bill</button></div>
       <div className="till">
         <section className="piles" data-part="Closing"><div className="big"><Count value={g.collected} money /><span>{on === now ? "collected today" : `collected on ${dmy(on)}`}, of {inr(g.billed)} billed{g.refunds > 0 ? `, ${inr(g.refunds)} returned` : ""}</span></div>
           <div className="cols">{MODES.map((m, i) => <div key={m}><b>{inr(g.modes[m] ?? 0)}</b><div className="col"><motion.i className={`m${i}`} initial={intro ? { scaleY: 0 } : false} animate={{ scaleY: Math.max(0, g.modes[m] ?? 0) / top }} transition={{ ...springy, delay: intro ? i * 0.07 : 0 }} /></div><span>{m === "Bank transfer" ? "Bank" : m}</span></div>)}</div>

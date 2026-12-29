@@ -8,6 +8,12 @@ import { Icon, type IconName } from "./icons";
 
 export const springy = { type: "spring", stiffness: 260, damping: 24, mass: 0.9 } as const;
 export const fine = matchMedia("(pointer: fine)").matches;
+/** Whether the screen is as narrow as a phone, also after it was turned. */
+export function useNarrow(): boolean {
+  const [n, set] = useState(() => matchMedia("(max-width:759px)").matches);
+  useEffect(() => { const q = matchMedia("(max-width:759px)"), f = () => set(q.matches); q.addEventListener("change", f); return () => q.removeEventListener("change", f); }, []);
+  return n;
+}
 export const first = (name: string): string => name.replace(/^Dr\.? /, "").split(" ")[0] ?? name;
 
 /** A number that counts to its new value, so a change is seen and not missed. */
@@ -117,6 +123,8 @@ export function Who({ id, set, fresh }: { id: number | null; set: (id: number | 
 }
 export function Allergy({ of }: { of: string[] }) { return of.length ? <p className="allergy"><Icon n="alert" size={20} />Allergic to {of.join(" and ").toLowerCase()}</p> : null; }
 export function Open({ to, children, icon, quiet = true }: { to: Panel; children: ReactNode; icon?: IconName; quiet?: boolean }) { const { open } = useApp(); return <button type="button" className={`btn ${quiet ? "ghost" : ""}`} onClick={() => open(to)}>{icon && <Icon n={icon} size={20} />}{children}</button>; }
+/** What is needed less often stands behind one tap. */
+export function More({ say, children }: { say: string; children: ReactNode }) { return <details className="fold"><summary>{say}</summary><div className="stack">{children}</div></details>; }
 export function Empty({ children }: { children: ReactNode }) { return <p className="hush">{children}</p>; }
 export { AnimatePresence };
 /** Shows the text the receiver will get, and opens WhatsApp with it. Nothing goes out by itself. */

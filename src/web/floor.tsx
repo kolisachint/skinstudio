@@ -3,7 +3,7 @@ import { type ReactNode, useRef } from "react";
 import type { Card } from "../core/diary";
 import { clock, initials, inr, plural } from "../core/kit";
 import { type App, useApp, useGet, useNow, useOnce } from "./client";
-import { Count, Empty, fine, first, springy, Wait } from "./bits";
+import { Count, Empty, fine, first, springy, useNarrow, Wait } from "./bits";
 import { Icon, type IconName } from "./icons";
 
 // Today: the clinic as a live floor. People are tokens, and every change is a movement you can follow.
@@ -34,9 +34,9 @@ export function Token({ a, sub, onOpen, onDrop, tiny = false }: { a: Card; sub: 
   );
 }
 /** Small things that wait for this person. Each one opens the place where it is done. */
-function Nudges() {
-  const { me, can, open, go } = useApp(), { data: h } = useGet("home");
-  if (!h) return null;
+function useToDo(): { icon: IconName; say: string; go: () => void }[] {
+  const { go } = useApp(), { data: h } = useGet("home");
+  if (!h) return [];
   const list: [boolean, IconName, string, () => void][] = [
     [h.unconfirmed > 0, "diary", `${plural(h.unconfirmed, "visit")} to confirm`, () => go(`time/${h.next}`)],
     [h.calls > 0, "calls", plural(h.calls, "call") + " to make", () => go("more/calls")],
@@ -45,11 +45,20 @@ function Nudges() {
     [h.alerts > 0, "stock", plural(h.alerts, "stock alert"), () => go("stock")],
     [h.setup.length > 0, "alert", `${h.setup.length} to set up`, () => go("more/settings")],
   ];
-  const on = list.filter((x) => x[0]);
+  return list.filter((x) => x[0]).map(([, icon, say, f]) => ({ icon, say, go: f }));
+}
+/** One quiet row above the floor: a new walk-in, and how much else waits. */
+function Nudges() {
+  const { can, open } = useApp(), list = useToDo(), show = useNarrow() ? (list.length === 1 ? 1 : 0) : list.length > 4 ? 3 : list.length, rest = list.length - show;
+  if (!list.length && !can("book")) return null;
   return <div className="nudges" data-part="To do">
     {can("book") && <button className="nudge add" onClick={() => open({ kind: "book", walkin: true })}><Icon n="plus" size={20} />Walk-in</button>}
-    {on.map(([, icon, say, f]) => <button key={say} className="nudge" onClick={f}><Icon n={icon} size={20} />{say}</button>)}
-    {on.length === 0 && me.role !== "reception" && <span className="hush">Nothing else waits for you.</span>}</div>;
+    {list.slice(0, show).map((x) => <button key={x.say} className="nudge" onClick={x.go}><Icon n={x.icon} size={20} />{x.say}</button>)}
+    {rest > 0 && <button className="nudge" onClick={() => open({ kind: "todo" })}><Icon n="check" size={20} />{show ? `${rest} more to do` : `${plural(rest, "thing")} to do`}</button>}</div>;
+}
+export function ToDo() {
+  const list = useToDo();
+  return <><h2>To do</h2>{list.length === 0 && <Empty>Nothing waits for you.</Empty>}<div className="rows">{list.map((x) => <button key={x.say} className="row" onClick={x.go}><Icon n={x.icon} size={22} /><span className="say"><b>{x.say}</b></span><Icon n="next" size={20} /></button>)}</div></>;
 }
 export function Floor() {
   const app = useApp(), { me, can, open } = app, now = useNow(), q = useGet("day", { date: now.date }), h = useGet("home"), t = q.data?.visits ?? [], money = can("money"), intro = useOnce("floor");
@@ -84,7 +93,7 @@ function Room({ room, a, token, next, now }: { room: { id: number; name: string;
   const app = useApp();
   // Someone who starts early or late still gets the full length of the treatment.
   const gone = a ? now - (a.began ?? a.start) : 0, rest = a ? a.mins - gone : 0, part = a ? Math.min(1, Math.max(0.04, gone / a.mins)) : 0;
-  const says = next ? (next.hold ? `${first(next.name)} is next. ${next.hold}` : next.next ? null : `${first(next.name)} is next. ${next.short} starts it`) : null;
+  const says = next ? (next.hold ? `${first(next.name)} is next, when ${/ is with /.test(next.hold) ? next.short : "the room"} is free` : next.next ? null : `${first(next.name)} is next. ${next.short} starts it`) : null;
   return (
     <section className={`room ${a ? "live" : ""} ${a ? `tone-${a.tone}` : ""}`} data-zone={`room-${room.id}`} aria-label={room.name}>
       <Plan kind={room.plan} what={a?.what ?? ""} />

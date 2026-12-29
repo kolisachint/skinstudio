@@ -27,11 +27,20 @@ async function fresh(): Promise<void> {
   await db.tx(async (t) => { await demo(t, now(), (p) => `plain:${p}`); await put(t, "shift", shift); await put(t, "backupPass", "demo"); });
   await keep();
 }
+// The demo's clock stands still while no page of it is open. Otherwise everybody would be late when someone comes back in the evening.
+const SEEN = "skin-seen", seen = (): number => { try { return Number(localStorage.getItem(SEEN)) || 0; } catch { return 0; } }, see = () => { try { if (document.visibilityState === "visible") localStorage.setItem(SEEN, String(Date.now())); } catch { /* the clock runs on */ } };
+async function pause(): Promise<void> {
+  if (document.visibilityState !== "visible") return;
+  const last = seen(), away = Date.now() - last;
+  see();
+  if (last && away > 30_000 && now().date === day) { shift -= away; await put(db, "shift", shift); await keep(); }
+}
+setInterval(see, 5_000); addEventListener("pagehide", see);
 /** Takes over what another page changed. A demo of yesterday starts again. */
 async function catchUp(): Promise<void> {
   const k = await store.load().catch(() => null);
   if (k && k.stamp !== stamp) { try { use(k.bytes); shift = (await settings(db)).shift; stamp = k.stamp; day = k.day; } catch { stamp = ""; } }
-  if (!stamp || now().date !== day) await fresh();
+  if (!stamp || now().date !== day || nowAt(Date.now() + demoShift(Date.now())).date !== day) await fresh(); else await pause();
   const asks = takeAsks();
   for (const a of asks) await webRequest(db, now(), a).catch(() => {});
   if (asks.length) { await keep(); tell(); }

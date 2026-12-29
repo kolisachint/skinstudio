@@ -22,11 +22,12 @@ export function Shelf() {
   const has = (i: I) => show === "all" || i.flags.includes(show as Flag) || (show === "d60" && i.flags.includes("d30")) || (show === "d90" && (i.flags.includes("d30") || i.flags.includes("d60"))), list = (q.data ?? []).filter(has).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
   return (
     <>
-      <div className="bar-top"><Chips from={LISTS} value={show as "all"} set={setShow} label="Which items" />{can("stockIn") && <button className="btn" onClick={() => open({ kind: "stockin" })}><Icon n="plus" />Stock in</button>}{can("owner") && <button className="btn ghost flat" onClick={() => open({ kind: "itemedit" })}>New item</button>}</div>
+      <div className="bar-top"><Chips from={LISTS} value={show as "all"} set={setShow} label="Which items" />{can("stockIn") && <button className="btn" onClick={() => open({ kind: "stockin" })}><Icon n="plus" />Stock in</button>}</div>
       <Wait q={q}><div className="shelf" data-part="Shelf">{list.map((i, n) => (
         <motion.button layout key={i.id} className="jar" initial={intro ? { opacity: 0, y: -40 } : false} animate={{ opacity: 1, y: 0 }} transition={{ ...springy, delay: intro ? n * 0.03 : 0 }} whileTap={{ scale: 0.95 }} onClick={() => open({ kind: "item", id: i.id })}>
           <Vial i={i} play={intro} /><b>{i.name}</b><span><Count value={i.usable} /> {i.unit}{i.usable === 1 ? "" : "s"}</span><em className={i.flags[0] ?? "fine"}>{i.flags[0] ? FLAG[i.flags[0]] : "Good"}</em></motion.button>))}</div>
-        {list.length === 0 && <Empty>{q.data?.length ? "Nothing in this list." : "No items yet. The owner adds the first one."}</Empty>}</Wait>
+        {list.length === 0 && <Empty>{q.data?.length ? "Nothing in this list." : "No items yet. The owner adds the first one."}</Empty>}
+        {can("owner") && <button className="btn ghost below" onClick={() => open({ kind: "itemedit" })}><Icon n="plus" size={20} />New item</button>}</Wait>
     </>
   );
 }
