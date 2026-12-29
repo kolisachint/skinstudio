@@ -40,15 +40,17 @@ Choose a person on the first page. The password for all is `skin-studio-demo`.
 
 The server checks every read and every step. A screen that hides a button is never the only protection.
 
-## Walk through it in 10 minutes
+## Walk through one visit
 
-1. **Reception, 2 minutes.** Tap Ritika Menon under Arriving, then Check in. Tap Pooja Nair under To pay and take ₹1,000 of the ₹2,500. The ring shows what is left. Take the rest.
-2. **Reception, 1 minute.** Tap Walk-in, choose a patient and a treatment, and check them in. Only free doctors, rooms and machines are offered.
-3. **Doctor, 2 minutes.** Sign in as the doctor. Finish Vikram Salunkhe's HIFU: write the area and how the skin reacted. The gel leaves the stock and the bill goes to reception. Start Neha Jadhav's laser session and finish it: her package goes from 6 to 5.
-4. **Doctor, 1 minute.** Open Rutuja More from Patients. Sign the consent for photos with a finger, then add a photo. Open Pooja Nair and compare two photos.
-5. **Owner, 2 minutes.** Sign in as the owner. Open Farhan Shaikh and write a prescription with Graphites 200C. The app warns about the allergy. Finalise it, then print it on A5.
-6. **Owner, 1 minute.** Open Money, then a bill, and cancel it with a reason. Open More, then Record: the line is there, and nobody can remove it.
-7. **Owner, 1 minute.** Open More, then Reports, then Backup. Make a backup, change something, and restore.
+[docs/WORKFLOWS.md](docs/WORKFLOWS.md) lists every hand-over. This is the main one, about 10 minutes:
+
+1. **Patient.** On the website, tap Ask for a visit and send a name and a mobile.
+2. **Reception.** Sign in as reception. The request stands on top of Today. Tap Confirm, choose a time, then send the visit details. For a visit now, tap Walk-in instead.
+3. **Reception.** Tap the person under Arriving, then Check in.
+4. **Doctor.** Sign in as the doctor of that visit. Start it. A first visit asks "Any allergy?". Write the next treatment, prescribe, and finish. The bill is made by itself.
+5. **Reception.** Tap the person under Desk. Print the prescription, sell what was prescribed, take the money, book the next visit. Then they can go home.
+6. **Reception.** Open More, then Calls. Call, and write how it went. A problem goes to the doctor.
+7. **Anyone.** Tap the button beside your name to ask a colleague for help.
 
 ## The website
 

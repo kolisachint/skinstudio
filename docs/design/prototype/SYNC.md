@@ -56,3 +56,12 @@ All of these are in the code.
 | Patient | A button "Send a private link", and a panel that shows the link and its code once | The website shows patients their own visit, bill, prescription or consent text. |
 | Address | `/app` beside the website. A link such as `/app#visit-12` opens that screen | The team comes from messages and from the website. |
 | Arriving | A tick marks a confirmed visit | The word did not fit on a narrow screen. |
+| Today | A new website request stands on top, with one button, Confirm | A request looked like any older enquiry. |
+| Today | "To pay" is now "Desk". Everybody stops there until reception says they can go home | Patients with nothing to pay left without the next visit. |
+| Desk | A checklist: print, sell what was prescribed, take the money, book the next visit | v1 only takes the money. |
+| Header | A button for help and requests, on every page, with the number that waits | The owner asked for help between colleagues. |
+| Today, phone | One row: Walk-in and one more button. The rest is behind "things to do". The owner also sees "Waiting for you" | The owner asked for a phone page as calm as v1. |
+| More, phone | A grid of places, one tap each | Eleven names did not fit in a strip. |
+| Size | A choice, Phone or Desktop, on the sign-in page and under your own name. "Request Desktop Website" does the same | A phone kept the narrow page. |
+| Visit | The next step is the only filled button. The others are quiet, and rare ones are behind "More for this visit" | One clear action on each screen. |
+| Fields, chips, focus | A thin edge under a field, a ring on what is chosen, a dark ring for the keyboard | The colours of v1 differ too little for weak eyes: 1.2 to 1.8 where 3 is needed. |
