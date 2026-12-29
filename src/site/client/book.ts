@@ -29,7 +29,7 @@ function form(at: string): void {
     } catch { return refuse("No connection. Please try again, or call us."); } finally { if (go) go.disabled = false; }
     const [h, p, row] = [sent.querySelector("h2"), sent.querySelector("p"), sent.querySelector(".row")];
     if (h) h.textContent = `Thank you, ${ask.name.split(" ")[0]}`;
-    if (p) p.textContent = `Your request is with reception. We call you on ${digits(mobile.value).slice(-10).replace(/(\d{5})/, "$1 ")}${day ? ` about ${weekday(day)} ${dmy(day)}` : ""}. Nothing is booked yet.`;
+    if (p) p.textContent = `Your request is with reception. We call you on ${digits(mobile.value).slice(-10).replace(/(\d{5})/, "$1\u00a0")}${day ? ` about ${weekday(day)} ${dmy(day)}` : ""}. Nothing is booked yet.`;
     if (row && DEMO) { const a = document.createElement("a"); a.className = "btn"; a.textContent = "See it arrive at reception"; a.href = `${APP}#as-reception~enquiry-latest`; if (ONE) a.onclick = (x) => { x.preventDefault(); overlay.door("app", "as-reception~enquiry-latest"); }; row.replaceChildren(a); const n = document.createElement("p"); n.className = "note"; n.textContent = "This is a prototype, so nobody calls you. The request stays in your browser."; row.after(n); }
     f.hidden = true; sent.hidden = false; sent.focus();
   };

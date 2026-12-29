@@ -80,13 +80,14 @@ export function BillPanel({ id, back: from }: { id: string; back?: Panel | undef
         {done && b.due === 0 && me.motion === "full" && Array.from({ length: 12 }, (_, k) => <motion.i key={k} className={`spark m${k % 4}`} initial={{ x: 0, y: 0, scale: 1 }} animate={{ x: Math.cos(k * 0.524) * 135, y: Math.sin(k * 0.524) * 135, scale: 0 }} transition={{ duration: 0.8, ease: "easeOut", delay: 0.15 }} />)}
         {b.due > 0 && <p><b>{inr(bad || p === null ? 0 : p)}</b><span>of {inr(b.due)} due</span></p>}</div>}
       {!b.cancelled && b.due === 0 && <p className="center" role="status">Fully paid.</p>}
-      <Back to={from} quiet={b.due > 0} />
+      {b.due === 0 && <Back to={from} quiet={false} />}
       {!b.cancelled && b.due > 0 && <form className="form" onSubmit={(e) => { e.preventDefault(); if (!bad) void run(async () => { if (await app.do("bill.pay", { id, paise: p, mode })) { setDone(true); setText(null); } }); }}>
         <Field label="Amount in rupees" inputMode="decimal" value={amount} set={setText} />
-        <input type="range" aria-label="Slide the amount" min={0} max={b.due} step={10_000} value={Math.min(p ?? 0, b.due)} onChange={(e) => setText(rupees(Number(e.target.value) + 10_000 > b.due ? b.due : Number(e.target.value)))} />
+        <input type="range" aria-label="Slide the amount" aria-valuetext={inr(p ?? 0)} min={0} max={b.due} step={10_000} value={Math.min(p ?? 0, b.due)} onChange={(e) => setText(rupees(Number(e.target.value) + 10_000 > b.due ? b.due : Number(e.target.value)))} />
         {bad && <p className="warn" role="alert">{bad}</p>}
         <Chips from={modes} value={mode} set={setMode} label="How it was paid" />
         <button className="btn" disabled={Boolean(bad) || busy}>Take {inr(bad || p === null ? 0 : p)}</button></form>}
+      {b.due > 0 && <Back to={from} quiet />}
       <div className="rows">{b.lines.map((l) => <div className="row" key={l.id}><span><b>{l.label}{l.qty > 1 ? ` × ${l.qty}` : ""}</b><span>{l.discount ? `${inr(l.discount)} off. ` : ""}{l.gst === null ? "GST rate not set" : `GST ${l.gst / 100}%${l.tax ? `, ${inr(l.tax)} inside` : ""}`}</span></span><strong>{inr(l.net)}</strong></div>)}
         {b.credit > 0 && <div className="row"><span><b>Credit</b></span><strong>-{inr(b.credit)}</strong></div>}
         {b.payments.map((y) => <div className="row pay" key={y.id}><span><b>{y.paise < 0 ? "Returned" : "Paid"}, {y.mode}</b><span>{dmy(y.date)}, {clock(y.time)}, by {y.who}{y.reason ? `. ${y.reason}` : ""}</span></span><strong>{inr(y.paise)}</strong></div>)}</div>

@@ -90,7 +90,7 @@ export function SendDetails({ send, children, as = "btn", back }: { send: Send; 
 /** What was just booked, and the offer to send it. */
 export function Booked({ say, send, here = false, back }: { say: string; send: Send; here?: boolean; back?: Panel | undefined }) {
   const app = useApp();
-  return <><h2>{say}</h2><p>{here ? "They are on the list of people who wait." : "You can send a private page with the time and the place. Nothing goes out before you press send."}</p>
+  return <><h2>{say.split(/(\d\d-\d\d-\d{4})/).map((t, i) => i % 2 ? <span key={i} className="nb">{t}</span> : t)}</h2><p>{here ? "They are on the list of people who wait." : "You can send a private page with the time and the place. Nothing goes out before you press send."}</p>
     <div className="stack">{!here && <SendDetails send={send} back={back}>Send the visit details</SendDetails>}<button className={here ? "btn" : "btn ghost"} onClick={() => (back ? app.open(back) : app.close())}>{back ? "Back to the desk" : "Done"}</button>{here && <SendDetails send={send} as="btn ghost" back={back}>Send the visit details</SendDetails>}</div></>;
 }
 /** Another time for a visit. A wished day and part of the day come first. One tap on a time moves the visit. */

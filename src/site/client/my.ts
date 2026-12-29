@@ -41,7 +41,7 @@ function view(d: Opened): Html {
   return html`<h1>Before your ${d.what}</h1>${d.signed ? html`<p class="state">You signed this consent already</p>` : html`<p>Take your time. You sign in the clinic, after the doctor has talked with you${d.guardian ? `. ${d.guardian} signs as guardian` : ""}. You can also say no.</p>`}<div class="body">${d.body}</div><p class="note">Text version ${d.version}</p>${BAD}${d.asked ? html`<p class="state no">We have your question and will answer you before your visit</p>` : html`<div class="row">${button("question", "I have a question")}</div>`}`;
 }
 function door(key: string): void {
-  put(html`<h1>Your private page</h1><p id="codehint">Type the 6 digits that we told you at the desk or on the phone.</p><form class="open-it" novalidate><label class="pin"><input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" aria-label="Code with 6 digits" aria-describedby="codehint codebad"></label>${bad("codebad")}<button class="btn" type="submit">Open</button></form>${DEMO ? html`<p class="note">Demo code: 246 810</p>` : ""}`);
+  put(html`<h1>Your private page</h1><p id="codehint">Type the 6 digits that we told you at the desk or on the phone.</p><form class="open-it" novalidate><label class="pin"><input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" aria-label="Code with 6 digits" aria-describedby="codehint codebad"></label>${bad("codebad")}<button class="btn" type="submit">Open</button></form>${DEMO && key.startsWith("demo-") ? html`<p class="note">Demo code: 246 810</p>` : ""}`);
   const f = box?.querySelector("form"), i = box?.querySelector<HTMLInputElement>("#code");
   i?.focus();
   // The engine of the demo is large. It loads while the person types.

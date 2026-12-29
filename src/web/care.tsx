@@ -84,7 +84,7 @@ export function Visit({ id }: { id: number }) {
     saved ? `Saved. ${a.short} can finish now.` : a.ready && a.next && `${writer ? `${first(writer)} has written the session. ` : "The session is written. "}Ready for you to finish.`,
     a.firstVisit && (early || here || room) && `First visit.${early ? "" : a.asked ? (a.allergies.length ? "" : " No allergies.") : " Nobody has asked about allergies yet."}`,
     early && (a.lateMins >= me.settings.lateCall ? `${plural(a.lateMins, "minute")} late.${a.coming ? ` They said: ${a.coming}.` : ""}` : a.coming && `${a.coming}.`),
-    a.expected !== null && !(early && a.late) && (here ? a.expected > now.min + 1 : a.expected > a.start + 4) && `${a.short} is free at about ${clock(a.expected)}.`,
+    a.expected !== null && !(early && a.late) && !(here && a.mine) && (here ? a.expected > now.min + 1 : a.expected > a.start + 4) && `${a.short} is free at about ${clock(a.expected)}.`,
     a.wants && `Asks for ${a.wants.charAt(0).toLowerCase() === "a" ? a.wants.toLowerCase() : a.wants}.`,
     prep.length > 0 && `Get ready: ${prep.map((u) => `${u.qty} ${u.name}`).join(", ")}.`,
     a.plan && `Planned: ${planned(a.plan)}.`,
