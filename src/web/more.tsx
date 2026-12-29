@@ -48,12 +48,14 @@ function LeadForm({ l }: { l: Lead | undefined }) {
         <div className="stack"><button className="btn" onClick={() => app.open({ kind: "confirm", lead: l.id })}>{l.service ? "Confirm this request" : "Book a visit"}</button>
           <div className="two"><Tel mobile={l.mobile}><Icon n="calls" size={20} />Call</Tel><Open to={{ kind: "message", lead: l.id, name: l.name, mobile: l.mobile }}>WhatsApp</Open></div>
           <Fold say="Where this stands"><Chips from={STEPS.filter((x) => x[0] !== "converted")} value={l.status as "new"} set={(v) => void app.do("lead.status", { id: l.id, status: v })} label="Where this stands" /><Open to={{ kind: "convert", id: l.id }}>Make a patient without a visit</Open></Fold></div></>}
-      <Form title={l ? "" : "New enquiry"} busy={busy} go="Save" send={() => run(async () => { if (await app.do("lead.save", { ...(l ? { id: l.id } : {}), ...f, offers })) app.close(); })}>
+      <Details l={l}><Form title={l ? "" : "New enquiry"} busy={busy} go="Save" send={() => run(async () => { if (await app.do("lead.save", { ...(l ? { id: l.id } : {}), ...f, offers })) app.close(); })}>
         <Field label="Name" value={f.name} set={s("name")} /><Field label="Mobile, 10 digits" inputMode="tel" value={f.mobile} set={s("mobile")} /><Field label="Interested in" value={f.interest} set={s("interest")} />
-        <Choose label="Where they came from" value={f.source} set={s("source")} from={same(me.settings.sources)} /><Field label="Next step on" type="date" value={f.next} set={s("next")} /><Area label="Note" value={f.note} set={s("note")} /><Tick on={offers} set={setOffers}>Agrees to offers by message</Tick></Form>
+        <Choose label="Where they came from" value={f.source} set={s("source")} from={same(me.settings.sources)} /><Field label="Next step on" type="date" value={f.next} set={s("next")} /><Area label="Note" value={f.note} set={s("note")} /><Tick on={offers} set={setOffers}>Agrees to offers by message</Tick></Form></Details>
     </>
   );
 }
+/** What was written down stands behind one tap. A new enquiry starts with it. */
+function Details({ l, children }: { l: Lead | undefined; children: ReactNode }) { return l ? <Fold say="Change the details">{children}</Fold> : children; }
 export function Convert({ id }: { id: number }) {
   const app = useApp(), l = useGet("leads").data?.list.find((x) => x.id === id);
   return l ? <PatientForm lead={l} done={(p) => app.open({ kind: "book", who: p })} /> : <Empty>One moment…</Empty>;
@@ -75,8 +77,8 @@ export function SendMany() {
 function Calls() {
   const app = useApp(), now = useNow().date, q = useGet("calls"), list = q.data ?? [], how = (f: { id: number }) => () => app.open({ kind: "outcome", call: f.id });
   return <Wait q={q}><div className="bar-top"><p className="hush">{list.length ? `${plural(list.length, "call")}. The oldest is on top.` : "Nobody to call today."}</p><button className={list.length ? "btn ghost" : "btn"} onClick={() => app.open({ kind: "call" })}><Icon n="plus" />Remind to call</button></div>
-    {list.length > 0 && <div className="panel rows" data-part="Calls">{list.map((f, n) => { const day = f.kind === "move" ? wished(f.why).day : null; return <motion.div layout key={f.id} className="row tall"><button className="say" aria-label={`Open ${f.name}`} onClick={() => app.open({ kind: "person", id: f.patient })}><b>{f.name}</b><span>{f.why}{f.date < now ? `, since ${dmy(f.date)}` : ""}</span></button>
-      <div className="acts"><Tel mobile={f.mobile} kind={`btn small ${n ? "ghost" : ""}`} label={`Call ${f.name}, ${f.mobile}`}>Call<span className="wideonly">{f.mobile}</span></Tel>{day && day >= now && <button className="btn small ghost" onClick={how(f)}>Move to {dmy(day).slice(0, 5)}</button>}<button className="btn small ghost" aria-label={`How did the call with ${f.name} go?`} onClick={how(f)}>How did it go?</button></div></motion.div>; })}</div>}</Wait>;
+    {list.length > 0 && <div className="panel rows" data-part="Calls">{list.map((f, n) => { const day = f.kind === "move" ? wished(f.why).day : null; return <motion.div layout key={f.id} className="row tall"><button className="say" onClick={() => app.open({ kind: "person", id: f.patient })}><b>{f.name}</b><span>{f.why}{f.date < now ? `, since ${dmy(f.date)}` : ""}</span></button>
+      <div className="acts reach"><Tel mobile={f.mobile} kind={`btn small ${n ? "ghost" : ""}`} label={`Call ${f.name}, ${f.mobile}`}>Call<span className="wideonly">{f.mobile}</span></Tel>{day && day >= now && <button className="btn small ghost" onClick={how(f)}>Move to {dmy(day).slice(0, 5)}</button>}<button className="btn small ghost" aria-label={`How did it go? The call with ${f.name}`} onClick={how(f)}>How did it go?</button></div></motion.div>; })}</div>}</Wait>;
 }
 export function CallPanel({ patient }: { patient?: number | undefined }) {
   const app = useApp(), now = useNow().date, [who, setWho] = useState<number | null>(patient ?? null), [why, setWhy] = useState(""), [on, setOn] = useState(addDays(now, 7)), [busy, run] = useSend();

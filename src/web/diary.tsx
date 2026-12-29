@@ -7,7 +7,7 @@ import { type Panel, useApp, useGet, useNow, useSend } from "./client";
 import { Allergy, Choose, Chips, Days, Empty, Field, fine, first, Form, Tick, useNarrow, Wait, whole, Who } from "./bits";
 import { Key, Running, under } from "./floor";
 import { Icon } from "./icons";
-import { inPart } from "./steps";
+import { inPart, offered as offer } from "./steps";
 
 // The diary: a river of time for one day, or a whole week of one doctor, room or machine.
 
@@ -102,8 +102,8 @@ export function Move({ id, day = null, part = "", back, done }: { id: number; da
   const free = [...(slots.data ?? [])].sort((x, y) => Number(y.id === a.doctor) - Number(x.id === a.doctor)), fits = free.some((d) => inPart(d.times, part).length), few = part !== "" && fits && !all;
   return <div className="stack"><Days value={on} set={setDate} ahead={8} />
     {part && slots.data && <p className="hush">{fits ? `Asked for the ${part}.` : `Nothing is free in the ${part} that day.`} {few && <button type="button" className="link" onClick={() => setAll(true)}>Show the whole day</button>}</p>}
-    <Wait q={slots}>{free.map((d) => { const t = (few ? inPart(d.times, part) : d.times).filter((x) => x % 30 === 0); return t.length > 0 && <div key={d.id}><h3>{d.short}</h3><div className="chips" role="group" aria-label={`Free times of ${d.short}`}>{t.map((x) => <button type="button" key={x} disabled={busy} onClick={() => run(async () => { const r = await app.do("visit.move", { id, date: on, start: x, doctor: d.id }); if (r) (done ?? setMade)(r); })}>{clock(x)}</button>)}</div></div>; })}
-      {!free.some((d) => d.times.some((x) => x % 30 === 0)) && <Empty>Nothing is free that day. Try another day.</Empty>}</Wait>
+    <Wait q={slots}>{free.map((d) => { const t = offer(few ? inPart(d.times, part) : d.times); return t.length > 0 && <div key={d.id}><h3>{d.short}</h3><div className="chips" role="group" aria-label={`Free times of ${d.short}`}>{t.map((x) => <button type="button" key={x} disabled={busy} onClick={() => run(async () => { const r = await app.do("visit.move", { id, date: on, start: x, doctor: d.id }); if (r) (done ?? setMade)(r); })}>{clock(x)}</button>)}</div></div>; })}
+      {!free.some((d) => d.times.length) && <Empty>Nothing is free that day. Try another day.</Empty>}</Wait>
     {back && <button type="button" className="btn ghost" onClick={back}>Keep the time</button>}</div>;
 }
 

@@ -7,7 +7,7 @@ import { Area, Because, Chips, Days, Empty, Field, first, Form, More, Open, Tick
 import { Booked, Move } from "./diary";
 import { Icon } from "./icons";
 import { printPage } from "./print";
-import { clearsItself, deskSteps, firstIn, inPart, planPanel, planSay, printed, span, unfinishedFor, unwanted, wished, wishOf } from "./steps";
+import { clearsItself, deskSteps, firstIn, hour, inPart, offered, planPanel, planSay, printed, span, unfinishedFor, unwanted, wished, wishOf } from "./steps";
 
 // Reception's own steps: the desk after a visit, a website request, a late patient, the evening list and calls.
 
@@ -45,18 +45,19 @@ export function Desk({ appt }: { appt: number }) {
   if (!d || !v || !p) return <Wait q={q}><Empty>One moment…</Empty></Wait>;
   const name = first(v.name), sell = d.sell.filter((s) => !unwanted.has(`${appt}-${s.item}`)), bills = p.bills.filter((b) => !b.cancelled && b.date === now), due = bills.filter((b) => b.due > 0), before = p.due - due.reduce((t, b) => t + b.due, 0);
   const steps = deskSteps({ rx: d.rx.length, unprinted: d.rx.filter((x) => !printed.has(x.id)).length, sell: sell.length, bills: bills.length, due: due.length, plan: d.plan !== null }), next = steps.find((s) => !s.done)?.key, kind = (k: string, n = 0) => `btn small ${k === next && n === 0 ? "" : "ghost"}`;
+  const later = d.plan ? undefined : soon;
   if (v.away) return <><h2>{v.name}</h2><p>{name} has gone home.</p><button className="btn ghost" onClick={() => app.open({ kind: "visit", id: appt })}>Open the visit</button></>;
   const line = (key: string, done: boolean, title: ReactNode, sub: ReactNode, act: ReactNode, below?: ReactNode) => <li key={key} className={done ? "done" : ""}><i>{done ? <Icon n="check" size={20} /> : null}</i><span className="say"><b>{title}</b>{sub && <span>{sub}</span>}</span>{act}{below}</li>;
   return (
     <>
       <h2>{v.name}</h2><p>{d.refused ? `Did not agree to ${v.what}. ${v.short} has written down why. There is no bill for it.` : `${v.what} with ${v.short} is done.`}{d.tenant && ` ${v.short} takes the fee.`}</p>
-      {(steps.length > 0 || soon) && <ol className="steps">
+      {(steps.length > 0 || later) && <ol className="steps">
         {steps.map((s) => s.key === "print" ? d.rx.map((x, n) => { const did = printed.has(x.id); return line(`x${x.id}`, did, `Print the prescription${x.version > 1 ? `, version ${x.version}` : ""}`, x.doctor, <PrintRx id={x.id} kind={did ? "btn small ghost" : kind("print", d.rx.findIndex((y) => !printed.has(y.id)) - n)} done={app.refresh}>{did ? "Again" : "Print"}</PrintRx>); })
           : s.key === "sell" ? line("sell", false, "Products from the prescription", "Tick what the patient wants", null, <Products who={v.patient} appt={appt} sell={sell} main={next === "sell"} />)
           : s.key === "pay" ? (s.done ? line("pay", true, "Paid", bills.map((b) => b.id).join(", "), null) : due.map((b, n) => line(b.id, false, `Take ${inr(b.due)}`, `${b.id}, ${b.what}`, <button className={kind("pay", n)} aria-label={`Take the payment for ${b.id}`} onClick={() => app.open({ kind: "bill", id: b.id })}>Take</button>)))
-          : d.plan && line("book", false, "Book the next visit", planSay(d.plan), <button className={kind("book")} aria-label={`Book ${d.plan.what}`} onClick={() => d.plan && app.open(planPanel(v.patient, d.plan, now, { kind: "desk", appt }))}>{d.plan.today ? "Walk-in now" : "Book"}</button>,
+          : d.plan && line("book", false, "Book the next visit", planSay(d.plan), <button className={kind("book")} aria-label={`${d.plan.today ? "Walk-in now" : "Book"}, ${d.plan.what}`} onClick={() => d.plan && app.open(planPanel(v.patient, d.plan, now, { kind: "desk", appt }))}>{d.plan.today ? "Walk-in now" : "Book"}</button>,
             ask ? <div className="warn"><p>Take this off the list? Nobody will remind {name}. If you leave it, you get a call to make on a later day.</p><div className="two"><button className="btn small" disabled={busy} onClick={() => run(async () => { if (await app.do("plan.drop", { id: d.plan?.id })) setAsk(false); })}>Take it off</button><button className="btn small ghost" onClick={() => setAsk(false)}>Leave it</button></div></div> : <button className="link" onClick={() => setAsk(true)}>Not now</button>))}
-        {soon && line("soon", true, "Next visit is booked", `${soon.what}, ${dmy(soon.date)}, ${clock(soon.start)}`, null)}</ol>}
+        {later && line("later", true, "Next visit is booked", `${later.what}, ${dmy(later.date)}, ${clock(later.start)}`, null)}</ol>}
       {before > 0 && <p className="hush">{inr(before)} is still open from before today.</p>}
       <button className={next ? "btn ghost" : "btn"} disabled={busy} onClick={() => run(async () => { if (await app.do("visit.away", { id: appt })) app.close(); })}>{name} can go home</button>
       <More say="Something else"><Open to={{ kind: "ask", what: "help", appt, patient: v.patient, about: v.name }}>Ask for help</Open><Open to={{ kind: "visit", id: appt }}>Open the visit</Open>{d.rx.map((x) => <PrintRx key={x.id} id={x.id} kind="btn ghost" size="A4" done={app.refresh}>Print the prescription on A4</PrintRx>)}</More>
@@ -73,21 +74,23 @@ export function Confirm({ lead }: { lead: number }) {
 }
 type Lead = NonNullable<ReturnType<typeof useGet<"leads">>["data"]>["list"][number];
 function ConfirmForm({ l }: { l: Lead }) {
-  const app = useApp(), { me } = app, now = useNow(), ahead = useGet("home").data?.next ?? addDays(now.date, 1), [f, setF] = useState({ age: "", dob: "", gender: "", guardian: "" }), [notice, setNotice] = useState(false), [agreed, setAgreed] = useState(false), [busy, run] = useSend();
-  const [service, setService] = useState<number | null>(l.service), [doctor, setDoctor] = useState<number | null>(null), [day, setDay] = useState<string | null>(null), [at, setAt] = useState<number | null>(null), [change, setChange] = useState(l.service === null), [close, setClose] = useState(false);
-  const wish = l.day && l.day >= now.date ? l.day : ahead, date = day ?? wish, docs = me.doctors.filter((d) => !l.known || !d.tenant), offered = me.services.filter((s) => s.active && docs.some((d) => d.does.includes(s.id))), slots = useGet(service === null ? null : "slots", { date, service, patient: l.known?.id ?? null });
+  // Words like "Hydrafacial" name the treatment just as well as a choice on the website.
+  const app = useApp(), { me } = app, asked = l.service ?? me.services.find((s) => s.active && s.name.toLowerCase() === l.interest.trim().toLowerCase())?.id ?? null, now = useNow(), ahead = useGet("home").data?.next ?? addDays(now.date, 1), [f, setF] = useState({ age: "", dob: "", gender: "", guardian: "" }), [notice, setNotice] = useState(false), [agreed, setAgreed] = useState(false), [busy, run] = useSend();
+  const [service, setService] = useState<number | null>(asked), [doctor, setDoctor] = useState<number | null>(null), [day, setDay] = useState<string | null>(null), [at, setAt] = useState<number | null>(null), [change, setChange] = useState(asked === null), [close, setClose] = useState(false);
+  const wish = l.day && l.day >= now.date ? l.day : ahead, date = day ?? wish, docs = me.doctors.filter((d) => !l.known || !d.tenant), treats = me.services.filter((s) => s.active && docs.some((d) => d.does.includes(s.id))), slots = useGet(service === null ? null : "slots", { date, service, patient: l.known?.id ?? null });
   // The clinic's own doctors come first. The day and the part of the day are what the person asked for, until someone chooses another time.
   const mine = (id: number) => me.doctors.find((d) => d.id === id)?.tenant ?? false, free = [...(slots.data ?? [])].sort((a, b) => Number(mine(a.id)) - Number(mine(b.id))), one = free.find((d) => d.id === doctor) ?? free.find((d) => firstIn(d.times, l.part) !== null) ?? free.find((d) => d.times.length) ?? free[0], times = one?.times ?? [], start = at !== null && times.includes(at) ? at : firstIn(times, l.part), fits = inPart(times, l.part), few = !change && fits.length > 0;
   const age = f.dob ? Math.floor(daysFrom(f.dob, now.date) / 365.25) : whole(f.age), minor = age !== null && age < 18, set = (k: keyof typeof f) => (v: string) => setF((o) => ({ ...o, [k]: v })), what = me.services.find((s) => s.id === service)?.name;
+  const lost = () => run(async () => { if (await app.do("lead.status", { id: l.id, status: "lost" })) app.close(); });
   return (
     <>
       <h2>{l.name}</h2><p>{l.service ? `${l.interest}. ${wishOf(l)}` : l.interest}<br />{l.mobile}{l.tries > 0 && <><br />Called {l.tries === 1 ? "once" : `${l.tries} times`}, no answer</>}</p>
-      {close && <div className="warn" role="alert"><p>Nobody answered {plural(l.tries, "time")}. Close this request?</p><div className="two"><button className="btn small" disabled={busy} onClick={() => run(async () => { if (await app.do("lead.status", { id: l.id, status: "lost" })) app.close(); })}>Close this request</button><button className="btn small ghost" onClick={() => app.close()}>Keep it</button></div></div>}
+      {close && <div className="warn" role="alert"><p>Nobody answered {plural(l.tries, "time")}. Close this request?</p><div className="two"><button className="btn small" disabled={busy} onClick={lost}>Close this request</button><button className="btn small ghost" onClick={() => app.close()}>Keep it</button></div></div>}
       {!close && <div className="two"><Tel mobile={l.mobile}><Icon n="calls" size={20} />Call them</Tel><button className="btn ghost" disabled={busy} onClick={() => run(async () => { const r = await app.do("lead.noanswer", { id: l.id }); if (r?.ask) setClose(true); else if (r) app.close(); })}>No answer</button></div>}
-      <Form busy={busy} go={start === null ? "Book and confirm" : `Book ${clock(start)} and confirm`} off={service === null || !one || start === null} send={() => run(async () => { const r = await app.do("lead.confirm", { id: l.id, service, doctor: one?.id, date, start, gender: f.gender, dob: f.dob, age: f.dob ? null : whole(f.age), guardian: f.guardian, agreed, notice }); if (r) app.open({ kind: "link", patient: r.send.patient, name: l.name, mobile: l.mobile, visit: r.send.appt }); })}>
-        {change ? <><h3>Treatment</h3><Chips from={offered.map((s) => [s.id, s.name] as const)} value={service} set={(v) => { setService(v); setAt(null); }} label="Treatment" />{free.length > 0 && <><h3>Doctor</h3><Chips from={free.map((d) => [d.id, d.short] as const)} value={one?.id ?? null} set={setDoctor} label="Doctor" /></>}<h3>Day</h3><Days value={date} set={setDay} ahead={8} /></>
+      <Form busy={busy} go={start === null ? "Choose a time" : `Book ${clock(start)} and confirm`} off={service === null || !one || start === null} send={() => run(async () => { const r = await app.do("lead.confirm", { id: l.id, service, doctor: one?.id, date, start, gender: f.gender, dob: f.dob, age: f.dob ? null : whole(f.age), guardian: f.guardian, agreed, notice }); if (r) app.open({ kind: "link", patient: r.send.patient, name: l.name, mobile: l.mobile, visit: r.send.appt }); })}>
+        {change ? <><h3>Treatment</h3><Chips from={treats.map((s) => [s.id, s.name] as const)} value={service} set={(v) => { setService(v); setAt(null); }} label="Treatment" />{free.length > 0 && <><h3>Doctor</h3><Chips from={free.map((d) => [d.id, d.short] as const)} value={one?.id ?? null} set={setDoctor} label="Doctor" /></>}<h3>Day</h3><Days value={date} set={setDay} ahead={8} /></>
           : <button type="button" className="row" onClick={() => setChange(true)}><span><b>{what}{one && ` with ${one.short}`}</b><span>{wishOf({ day: date, part: "" })}</span></span><strong className="link">Change</strong></button>}
-        {service !== null && <Wait q={slots}><div className="chips" role="group" aria-label="Time">{(few ? fits : times).filter((t) => t % 30 === 0 || t === start).map((t) => <button type="button" key={t} aria-pressed={start === t} onClick={() => setAt(t)}>{clock(t)}</button>)}</div>
+        {service !== null && <Wait q={slots}><div className="chips" role="group" aria-label="Time">{offered(few ? fits : times).map((t) => <button type="button" key={t} aria-pressed={start === t} onClick={() => setAt(t)}>{clock(t)}</button>)}</div>
           {times.length === 0 ? <Empty>Nothing is free that day{one ? ` with ${one.short}` : ""}. Choose another day.</Empty> : l.part && !fits.length && <Empty>Nothing is free in the {l.part.toLowerCase()} that day. Choose another time or day.</Empty>}</Wait>}
         {one && mine(one.id) && <p className="hush">{l.name} becomes a patient of {one.short}, not of the clinic.</p>}
         {l.known ? <p className="known"><Icon n="check" size={20} />Already a patient</p> : <>
@@ -96,7 +99,7 @@ function ConfirmForm({ l }: { l: Lead }) {
           {minor && <><Field label="Guardian's name" value={f.guardian} set={set("guardian")} /><Tick on={agreed} set={setAgreed}>The guardian agrees</Tick></>}
           <Tick on={notice} set={setNotice}>Privacy notice given</Tick></>}
       </Form>
-      <More say="Something else"><Open to={{ kind: "message", lead: l.id, name: l.name, mobile: l.mobile }}>Message on WhatsApp</Open><Open to={{ kind: "lead", id: l.id }}>Change the enquiry</Open></More>
+      <More say="Something else"><Open to={{ kind: "message", lead: l.id, name: l.name, mobile: l.mobile }}>Message on WhatsApp</Open><Open to={{ kind: "lead", id: l.id }}>Change the enquiry</Open>{!close && <button className="btn ghost" disabled={busy} onClick={lost}>Close this request</button>}</More>
     </>
   );
 }
@@ -112,7 +115,7 @@ export function Late({ appt }: { appt: number }) {
     <>
       <h2>{a.name}</h2><p>{a.what} with {a.short} at {clock(a.start)}<br /><b className="due">{a.coming || (late > 0 ? `${span(late)} late` : "Expected")}</b></p>
       <div className="stack">{offer && <button className="btn" onClick={() => setMove(true)}>Offer a new time</button>}<Tel mobile={a.mobile} kind={offer ? "btn ghost" : "btn"}><Icon n="calls" size={20} />Call {a.mobile}</Tel></div>
-      <h3>Coming in</h3><div className="chips" role="group" aria-label="When they come">{[10, 20, 30].map((n) => <button key={n} disabled={busy} onClick={() => say(`Here about ${clock(now.min + n)}`)}>{n} minutes</button>)}</div>
+      <h3>Coming in</h3><div className="chips" role="group" aria-label="When they come">{[10, 20, 30].map((n) => <button key={n} disabled={busy} onClick={() => say(`Here about ${hour(now.min + n)}`)}>{n} minutes</button>)}</div>
       <div className="two"><button className="btn ghost" disabled={busy} onClick={() => run(async () => { if (await app.do("visit.arrive", { id: appt })) app.close(); })}>Check in</button>{!offer && <button className="btn ghost" onClick={() => setMove(true)}>Move the visit</button>}</div>
       <More say="Did not come, or something else">{late >= 0 && <button className="btn ghost" disabled={busy} onClick={() => run(async () => { if (await app.do("visit.close", { id: appt, as: "noshow" })) app.close(); })}>Did not come</button>}
         <form className="form" onSubmit={(e) => { e.preventDefault(); if (own.trim()) void say(own.trim()); }}><Field label="What they said" value={own} set={setOwn} placeholder="For example Stuck in traffic" /><button className="btn ghost" disabled={busy || !own.trim()}>Save</button></form><Open to={{ kind: "visit", id: appt }}>Open the visit</Open></More>
@@ -128,7 +131,7 @@ export function Unfinished() {
 function Left({ a }: { a: Card }) {
   const app = useApp(), [busy, run] = useSend(), inside = a.status === "inroom";
   return <div className="row tall"><span><b>{a.name}</b><span>{a.what}, {dmy(a.date)}, {clock(a.start)}</span><span>{inside ? `Still in the ${a.roomName.toLowerCase()}` : a.status === "arrived" ? "Checked in, and never seen" : "Never checked in"}</span></span>
-    <div className="acts">{inside ? (a.next?.ask === "finish" ? <button className="btn small" onClick={() => app.open({ kind: "finish", id: a.id })}>Finish</button> : <button className="btn small ghost" onClick={() => app.open({ kind: "ask", what: "help", to: a.doctor, appt: a.id, patient: a.patient, about: a.name })}>Ask {a.short} to finish</button>)
+    <div className="acts reach">{inside ? (a.next?.ask === "finish" ? <button className="btn small" onClick={() => app.open({ kind: "finish", id: a.id })}>Finish</button> : <button className="btn small ghost" onClick={() => app.open({ kind: "ask", what: "help", to: a.doctor, appt: a.id, patient: a.patient, about: a.name })}>Ask {a.short} to finish</button>)
       : <>{a.status !== "arrived" && <button className="btn small ghost" disabled={busy} onClick={() => run(() => app.do("visit.close", { id: a.id, as: "noshow" }))}>Did not come</button>}<Because ask="Cancel" go="Cancel the visit" send={(why) => app.do("visit.close", { id: a.id, as: "cancelled", why })} /></>}</div></div>;
 }
 
@@ -163,9 +166,9 @@ export function ToMove({ doctor }: { doctor: number }) {
   const { me } = useApp(), q = useGet("blocked", { doctor }), list = q.data ?? [], [on, setOn] = useState<number | null>(null), [moved, setMoved] = useState<Parameters<typeof Booked>[0] | null>(null), short = me.doctors.find((d) => d.id === doctor)?.short ?? "The doctor";
   if (moved) return <><Booked {...moved} back={undefined} />{list.length > 0 && <button className="btn ghost" onClick={() => setMoved(null)}>{plural(list.length, "more visit")} to move</button>}</>;
   return <><h2>Needs a new time</h2><Wait q={q}>{list.length ? <p>{short} is away at the time of {list.length === 1 ? "this visit" : `these ${list.length} visits`}.</p> : <Empty>Nothing is booked while {short} is away.</Empty>}
-    <div className="rows">{list.slice(0, 10).map((a) => <Shift key={a.id} a={a} on={on === a.id} set={(v) => setOn(v ? a.id : null)} done={setMoved} />)}</div>{list.length > 10 && <Empty>{list.length - 10} more come after these.</Empty>}</Wait></>;
+    <div className="rows">{list.slice(0, 10).map((a, n) => <Shift key={a.id} a={a} main={n === 0} on={on === a.id} set={(v) => setOn(v ? a.id : null)} done={setMoved} />)}</div>{list.length > 10 && <Empty>{list.length - 10} more come after these.</Empty>}</Wait></>;
 }
-function Shift({ a, on, set, done }: { a: Card; on: boolean; set: (v: boolean) => void; done: (r: { say: string; send: { patient: number; appt: number } }) => void }) {
+function Shift({ a, main, on, set, done }: { a: Card; main: boolean; on: boolean; set: (v: boolean) => void; done: (r: { say: string; send: { patient: number; appt: number } }) => void }) {
   const mobile = useGet("visit", { id: a.id }).data?.mobile ?? "";
-  return <div className="row tall"><span><b>{a.name}</b><span>{a.what}, {dmy(a.date)}, {clock(a.start)}</span></span><div className="acts"><Tel mobile={mobile} kind="btn small ghost" label={`Call ${a.name}, ${mobile}`}>Call</Tel>{!on && <button className="btn small" aria-label={`Move ${a.name}`} onClick={() => set(true)}>Move</button>}</div>{on && <div className="inset"><Move id={a.id} back={() => set(false)} done={done} /></div>}</div>;
+  return <div className="row tall"><span><b>{a.name}</b><span>{a.what}, {dmy(a.date)}, {clock(a.start)}</span></span><div className="acts reach"><Tel mobile={mobile} kind="btn small ghost" label={`Call ${a.name}, ${mobile}`}>Call</Tel>{!on && <button className={`btn small ${main ? "" : "ghost"}`} aria-label={`Move ${a.name}`} onClick={() => set(true)}>Move</button>}</div>{on && <div className="inset"><Move id={a.id} back={() => set(false)} done={done} /></div>}</div>;
 }

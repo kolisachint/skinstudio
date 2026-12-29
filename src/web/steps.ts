@@ -9,8 +9,10 @@ import type { Panel } from "./client";
 /** Morning ends at noon and the evening starts at 4 PM. */
 export const partOf = (t: number): string => (t < 720 ? "morning" : t < 960 ? "afternoon" : "evening");
 export const inPart = (times: readonly number[], part: string): number[] => times.filter((t) => !part || partOf(t) === part.toLowerCase());
-/** The first free time in the wished part of the day. Full and half hours come first, because the screen offers those. */
-export function firstIn(times: readonly number[], part: string): number | null { const l = inPart(times, part); return l.find((t) => t % 30 === 0) ?? l[0] ?? null; }
+/** Full and half hours are enough to choose from. When the day is nearly full, the quarters show too. */
+export function offered(times: readonly number[]): number[] { const l = times.filter((t) => t % 30 === 0); return l.length > 2 ? l : [...times]; }
+/** The first free time in the wished part of the day. */
+export const firstIn = (times: readonly number[], part: string): number | null => offered(inPart(times, part))[0] ?? null;
 /** Sat 02-01-2027, morning. */
 export const wishOf = (l: { day: string | null; part: string }): string => [l.day ? `${weekday(l.day).slice(0, 3)} ${dmy(l.day)}` : "Any day", l.part.toLowerCase()].filter(Boolean).join(", ");
 /** Reads the day and the part back from the words of a patient's wish. */
@@ -36,7 +38,9 @@ export function arriving(a: Pick<Card, "status" | "start" | "coming">, now: numb
   const late = lateBy(a, now, from);
   return a.coming || (late ? `${span(late)} late` : `${clock(a.start)}${a.status === "confirmed" ? " ✓" : ""}`);
 }
-export const seenAt = (a: Pick<Card, "expected">, now: number): string => (a.expected === null ? "" : a.expected <= now ? "Can be seen now" : `Seen about ${clock(a.expected)}`);
+/** 12:40. Without AM or PM, for a time that is near and a line that is short. */
+export const hour = (t: number): string => clock(t).slice(0, -3);
+export const seenAt = (a: Pick<Card, "expected">, now: number): string => (a.expected === null ? "" : a.expected <= now ? "Can be seen now" : `Seen about ${hour(a.expected)}`);
 
 // ---------- the desk ----------
 /** At the desk are the people of today who are done, or who did not agree to the treatment, until reception lets them go. */
