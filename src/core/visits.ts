@@ -1,10 +1,10 @@
-import { type ARow, can, type Ctx, doctorName, door, log, patient, record, reads, settings, tenantDoctor, treats, visit } from "./access";
-import { addDays, type Db, daysFrom, type Id, type In, int, isDate, need, no, opt, pick, plural, str, yes, inr } from "./kit";
+import { type ARow, can, type Ctx, doctorName, door, log, patient, record, reads, seesAllergies, settings, tenantDoctor, treats, visit } from "./access";
+import { addDays, type Db, daysFrom, type Id, type In, int, isDate, list, need, no, opt, pick, plural, str, yes, inr } from "./kit";
 import { cards, service } from "./diary";
 import { bill, type NewLine, packUsed } from "./bills";
 import { call, followUp, openDay, uncall } from "./flow";
 import { raise } from "./asks";
-import { take } from "./stock";
+import { allergyIn, take } from "./stock";
 
 // The visit itself: consent, the session record, and finishing, which does the paperwork.
 
@@ -65,6 +65,18 @@ async function save(c: Ctx, a: ARow, r: Rec, locked: boolean): Promise<void> {
     a.id, a.patient, r.area, r.operator, r.energy, r.pulse, r.passes, r.shots, r.skin, r.adverse, r.note, r.next, c.me.id, c.now.at, locked ? 1 : 0);
 }
 
+/** The usual supplies of a treatment, with a warning when this patient is allergic to one of them. */
+async function warned(c: Ctx, p: { tenant: number | null; allergies: string }, uses: { item: number; qty: number }[]): Promise<{ name: string; qty: number; warn: string }[]> {
+  const open = await seesAllergies(c, p);
+  return await Promise.all(uses.map(async (u) => {
+    const it = await c.db.get<{ name: string; contains: string }>("select name, contains from items where id = ?", u.item), hit = allergyIn(p, list<string>(it?.contains));
+    return { name: it?.name ?? "", qty: u.qty, warn: !hit.length ? "" : open ? `Contains ${hit.join(" and ").toLowerCase()}` : "Ask the doctor before you use this" };
+  }));
+}
+async function sure(c: Ctx, i: In, a: ARow, uses: { item: number; qty: number }[]): Promise<void> {
+  const bad = await tenantDoctor(c.db, a.doctor) ? undefined : (await warned(c, await c.db.get<{ tenant: number | null; allergies: string }>("select tenant, allergies from patients where id = ?", a.patient) ?? no("That visit was not found.", 404), uses)).find((u) => u.warn);
+  if (bad && !yes(i, "checked")) no(`${bad.name}: ${bad.warn}. Check this with the patient first.`);
+}
 export const visitGets = {
   visit: door("diary", async (c, i) => {
     const a = await visit(c, int(i, "id")), sv = await service(c.db, a.service), card = (await cards(c, "a.id = ?", a.id))[0] ?? no("That visit was not found.", 404);
@@ -79,9 +91,9 @@ export const visitGets = {
       last: chart && sv.treatment ? (await c.db.get("select t.area, t.energy, t.pulse, t.passes, t.shots, t.skin, a.date from treatments t join appts a on a.id = t.appt where t.patient = ? and a.service = ? and a.id <> ? and t.locked = 1 order by a.date desc, a.start desc", a.patient, a.service, a.id) ?? null) : null,
       team: chart ? await c.db.all<{ id: number; name: string }>("select id, name from users where active = 1 and role in ('owner','doctor','staff') order by id") : [],
       used: chart ? await c.db.all<{ name: string; qty: number }>("select i.name, -sum(m.qty) as qty from moves m join items i on i.id = m.item where m.ref = ? group by i.id", `visit-${a.id}`) : [],
-      uses, prep: (can(c, "session") || can(c, "clinical")) && !await tenantDoctor(c.db, a.doctor) ? uses.map(({ name, qty }) => ({ name, qty })) : [],
-      firstVisit: notes && !await c.db.get("select 1 from appts where patient = ? and status = 'done' and id <> ? and (date < ? or (date = ? and start < ?))", a.patient, a.id, a.date, a.date, a.start),
-      asked: notes && p.asked ? { at: p.asked, by: p.asked_by ? await doctorName(c.db, p.asked_by) : "" } : null,
+      uses, prep: (can(c, "session") || can(c, "clinical")) && !await tenantDoctor(c.db, a.doctor) ? await warned(c, p, sv.uses) : [],
+      firstVisit: chart && !await c.db.get("select 1 from appts where patient = ? and status = 'done' and id <> ? and (date < ? or (date = ? and start < ?))", a.patient, a.id, a.date, a.date, a.start),
+      asked: chart && p.asked ? { at: p.asked, by: p.asked_by ? await doctorName(c.db, p.asked_by) : "" } : null,
     };
   }),
 };
@@ -93,6 +105,7 @@ export const visitActs = {
     if (!(await service(c.db, a.service)).treatment) no("This visit is not a treatment.");
     if (a.status !== "inroom") no("Start the visit first.");
     gap(r);
+    await sure(c, i, a, (await service(c.db, a.service)).uses);
     await save(c, a, r, false);
     await reacted(c, a, r, (await service(c.db, a.service)).name);
     await log(c, "session", `Logged the session of ${p.name}`, p.id);
@@ -113,6 +126,7 @@ export const visitActs = {
     if (a.status === "done") no("This session is already finished. Nothing was deducted again.");
     if (a.status !== "inroom") no("Start the visit first.");
     const r = await readRecord(c, i), how = await plan(c, a);
+    await sure(c, i, a, sv.uses);
     if (sv.treatment) { gap(r); await save(c, a, r, true); await reacted(c, a, r, sv.name); }
     // The usual consumables, unless staff already took them for this visit.
     if (how.kind !== "tenant") for (const u of sv.uses) {

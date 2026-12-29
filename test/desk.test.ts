@@ -5,7 +5,7 @@ import { clinic } from "./help";
 
 // The rules behind reception's screens, without a screen.
 
-const NOW = "2026-12-29", plan = (over: Partial<Slip> = {}): Slip => ({ id: 7, what: "Hydrafacial", service: 5, sessions: 4, date: "2027-01-05", today: false, ...over });
+const NOW = "2026-12-29", plan = (over: Partial<Slip> = {}): Slip => ({ id: 7, what: "Hydrafacial", service: 5, sessions: 4, date: "2027-01-05", today: false, doctor: 1, ...over });
 
 test("a wish becomes the first free time in that part of the day", () => {
   const times = [615, 630, 645, 660, 690, 735, 750, 975, 990];
@@ -18,9 +18,9 @@ test("a wish becomes the first free time in that part of the day", () => {
 });
 test("the doctor's plan fills in the booking", () => {
   expect(planSay(plan())).toBe("Hydrafacial, 4 sessions, from 05-01-2027"); expect(planSay(plan({ sessions: 1 }))).toBe("Hydrafacial, on 05-01-2027"); expect(planSay(plan({ sessions: 1, date: NOW, today: true }))).toBe("Hydrafacial, today");
-  expect(planPanel(3, plan(), NOW)).toEqual({ kind: "book", who: 3, plan: 7, service: 5, date: "2027-01-05" });
-  expect(planPanel(3, plan({ date: NOW, today: true }), NOW)).toEqual({ kind: "book", who: 3, plan: 7, service: 5, walkin: true });
-  expect(planPanel(3, plan({ date: "2026-12-20" }), NOW)).toEqual({ kind: "book", who: 3, plan: 7, service: 5 });
+  expect(planPanel(3, plan(), NOW)).toEqual({ kind: "book", who: 3, plan: 7, service: 5, doctor: 1, date: "2027-01-05" });
+  expect(planPanel(3, plan({ date: NOW, today: true }), NOW)).toEqual({ kind: "book", who: 3, plan: 7, service: 5, doctor: 1, walkin: true });
+  expect(planPanel(3, plan({ date: "2026-12-20" }), NOW)).toEqual({ kind: "book", who: 3, plan: 7, service: 5, doctor: 1 });
   expect([clearsItself({ kind: "book", plan: plan() }), clearsItself({ kind: "missed", plan: null }), clearsItself({ kind: "care", plan: null })]).toEqual([true, true, false]);
 });
 test("the words under a name", () => {

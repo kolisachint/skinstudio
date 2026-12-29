@@ -6,7 +6,7 @@ import { advance, bills, closing, DUE } from "./bills";
 import { items } from "./stock";
 import { type Export, EXPORTS, FLAG, MODES } from "./words";
 import { KIND, years } from "./visits";
-import { askCounts } from "./asks";
+import { askCounts, waitingFor } from "./asks";
 
 // The owner's side: home figures, money out, reports, the team, settings, and one patient's data on request.
 
@@ -61,6 +61,8 @@ async function sheet(c: Ctx, k: Export, from: string, to: string): Promise<{ hea
 }
 
 const PUBLIC = ["clinic", "address", "phone", "gstin", "open", "close", "closed", "idle", "lateCall", "lateMove", "staffDiscount", "gstIncluded", "rxDays", "recordYears", "sources", "expenseKinds", "crossFinish", "ownerTenantNotes", "receptionAllergies", "homeoPacks", "referralOffers", "demo"] as const satisfies readonly (keyof Settings)[];
+/** The first doctor with open visits in blocked time. */
+const toMove = async (c: Ctx): Promise<{ doctor: number; n: number } | null> => await c.db.get<{ doctor: number; n: number }>("select a.doctor, count(*) n from appts a where a.date >= ? and a.status in ('booked','confirmed','arrived') and exists (select 1 from blocks b where b.doctor = a.doctor and b.date = a.date and a.start < b.start + b.mins and a.start + a.mins > b.start) group by a.doctor order by a.doctor limit 1", c.now.date) ?? null;
 export const officeGets = {
   /** Who is signed in, and the lists every screen needs. */
   me: door(null, async (c) => {
@@ -85,7 +87,7 @@ export const officeGets = {
       ending: money ? await sum(c, "select count(*) n from packs k join invoices i on i.id = k.invoice where i.cancelled is null and k.closed is null and k.expiry between ? and ? and k.total > (select count(*) from pack_uses u where u.pack = k.id and u.reversed is null)", d, addDays(d, 30)) : 0,
       unconfirmed: can(c, "book") ? await sum(c, `select count(*) n from appts a where a.date = ? and a.status = 'booked' and ${visitSql(c)}`, await nextOpen(c)) : 0, next: await nextOpen(c),
       setup: can(c, "owner") ? await gaps(c) : [],
-      ...await askCounts(c), request: can(c, "desk") ? await newest(c) : null, requests: can(c, "desk") ? await sum(c, "select count(*) n from leads where status = 'new' and by is null") : 0,
+      ...await askCounts(c), waiting: await waitingFor(c), blocked: can(c, "desk") ? await toMove(c) : null, ready: can(c, "clinical") ? await sum(c, "select count(*) n from appts a join treatments t on t.appt = a.id where a.doctor = ? and a.status = 'inroom' and a.date = ?", c.me.id, d) : 0, request: can(c, "desk") ? await newest(c) : null, requests: can(c, "desk") ? await sum(c, "select count(*) n from leads where status = 'new' and by is null") : 0,
     };
   }),
   report: door("owner", async (c, i) => await report(c, ...range(c, i))),

@@ -166,8 +166,8 @@ async function next(c: Ctx, a: Joined): Promise<Card["next"]> {
 export const diaryGets = {
   day: door("diary", async (c, i) => {
     const on = isDate(i["date"]) ? i["date"] : c.now.date;
-    const docs = await doctorsFor(c), late = await lates(c.db, on);
-    return { date: on, visits: await cards(c, "a.date = ?", on), away: Object.fromEntries(await Promise.all(docs.map(async (d) => [d.id, await away(c.db, d, on)] as const))), late: Object.fromEntries(docs.flatMap((d) => (late.get(d.id) ? [[d.id, late.get(d.id) ?? 0] as const] : []))) as Record<number, number> };
+    const docs = await doctorsFor(c), late = await lates(c.db, on), seen = await cards(c, "a.date = ?", on);
+    return { date: on, visits: seen, busy: on === c.now.date ? (await c.db.all<{ id: number; room: number }>("select id, room from appts where date = ? and status = 'inroom'", on)).filter((x) => !seen.some((a) => a.id === x.id)).map((x) => x.room) : [], away: Object.fromEntries(await Promise.all(docs.map(async (d) => [d.id, await away(c.db, d, on)] as const))), late: Object.fromEntries(docs.flatMap((d) => (late.get(d.id) ? [[d.id, late.get(d.id) ?? 0] as const] : []))) as Record<number, number> };
   }),
   week: door("diary", async (c, i) => {
     const by = i["by"] === "room" ? "room" : i["by"] === "machine" ? "machine" : "doctor", id = int(i, "id", "Choose whose week to show."), from = date(i, "from"), closed = (await settings(c.db)).closed;
@@ -191,7 +191,7 @@ export const diaryGets = {
     return await cards(c, "a.doctor = ? and a.date >= ? and a.status in ('booked','confirmed','arrived') and exists (select 1 from blocks b where b.doctor = a.doctor and b.date = a.date and a.start < b.start + b.mins and a.start + a.mins > b.start)", d.id, c.now.date);
   }),
   /** Visits that nobody finished: all of earlier days, and today's once the clinic has closed. */
-  unfinished: door("book", async (c) => await cards(c, "a.date <= ? and a.status in ('booked','confirmed','arrived','inroom')", c.now.min >= (await settings(c.db)).close ? c.now.date : addDays(c.now.date, -1))),
+  unfinished: door("book", async (c) => await cards(c, "(a.date <= ? and a.status in ('booked','confirmed','arrived','inroom') or a.date < ? and a.status = 'done' and a.away is null)", c.now.min >= (await settings(c.db)).close ? c.now.date : addDays(c.now.date, -1), c.now.date)),
   clash: door("book", async (c, i) => { const w = wish(i, c), f = fit(await board(c, w.date), w, opt(i, "ignore") ?? undefined); return { why: "why" in f ? f.why : null }; }),
 };
 

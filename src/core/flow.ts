@@ -30,11 +30,13 @@ export async function settle(db: Db, appt: Id): Promise<void> { await db.run("up
 
 // ---------- what the doctor wants next ----------
 export interface NewPlan { patient: Id; appt: Id | null; service: Id; sessions: number; date: string | null; today: boolean }
-/** The plan as the desk reads it. It never holds notes. */
-export interface Slip { id: Id; what: string; service: Id; sessions: number; date: string | null; today: boolean }
+/** The plan as the desk reads it. It never holds notes. `doctor` is who should do it. */
+export interface Slip { id: Id; what: string; service: Id; sessions: number; date: string | null; today: boolean; doctor: Id }
 export async function slip(db: Db, id: Id): Promise<Slip | null> {
-  const n = await db.get<{ id: number; what: string; service: number; sessions: number; date: string | null; today: number }>("select n.id, s.name as what, n.service, n.sessions, n.date, n.today from nexts n join services s on s.id = n.service where n.id = ? and n.status = 'open'", id);
-  return n ? { ...n, today: n.today === 1 } : null;
+  const n = await db.get<{ id: number; what: string; service: number; sessions: number; date: string | null; today: number; doctor: number }>("select n.id, s.name as what, n.service, n.sessions, n.date, n.today, coalesce(a.doctor, n.by) as doctor from nexts n join services s on s.id = n.service left join appts a on a.id = n.appt where n.id = ? and n.status = 'open'", id);
+  if (!n) return null;
+  const all = await doctors(db), own = all.find((d) => d.id === n.doctor), does = all.filter((d) => d.tenant === (own?.tenant ?? false) && d.does.includes(n.service));
+  return { ...n, today: n.today === 1, doctor: does.find((d) => d.id === n.doctor)?.id ?? does[0]?.id ?? n.doctor };
 }
 export async function dropPlan(db: Db, id: Id): Promise<void> { await db.run("update nexts set status = 'dropped' where id = ?", id); await uncall(db, "book", String(id)); }
 /** Writes the plan of one visit. An older open one of the same visit makes way. */
@@ -101,6 +103,11 @@ export const flowActs = {
       if (n && !await c.db.get("select 1 from follows where kind = 'book' and ref = ? and done is null", String(n.id))) await call(c.db, p.id, "book", `Book ${n.name}`, n.date && addDays(n.date, -2) > c.now.date ? addDays(n.date, -2) : await openDay(c.db, c.now.date), String(n.id));
       await log(c, "away", `${p.name} went home${due > 0 ? `, ${inr(due)} open` : ""}`, p.id); });
   }),
+  "desk.printed": door("desk", async (c, i) => {
+    const x = await c.db.get<{ id: number; patient: number }>("select id, patient from rx where id = ?", int(i, "id")) ?? no("That prescription was not found.", 404), p = await patient(c, x.patient);
+    await log(c, "print", `Printed prescription ${x.id} of ${p.name}`, p.id);
+    return { say: "" };
+  }),
   // ---------- the doctor ----------
   "plan.set": door("clinical", async (c, i) => {
     const a = await visit(c, int(i, "appt")), p = await patient(c, a.patient);
@@ -135,7 +142,7 @@ export const flowActs = {
     const a = await visit(c, int(i, "appt")), p = await patient(c, a.patient), sv = await service(c.db, a.service);
     if (!await treats(c, a)) no(`Only ${await doctorName(c.db, a.doctor)} can write this down.`, 403);
     if (!sv.treatment) no("This visit needs no signed form.");
-    if (a.status !== "arrived") no("This is for someone who is waiting for the treatment.");
+    if (a.status !== "arrived" && !(a.status === "inroom" && a.date === c.now.date && !await c.db.get("select 1 from treatments where appt = ?", a.id))) no("This is for someone whose treatment has not begun.");
     const why = need(i, "why", "Write the reason in a few words.", 3).slice(0, 200);
     return await undoable(c, "appts", a.id, `${p.name} does not have ${sv.name} today. Reception knows`, async () => {
       await c.db.run("update appts set status = 'cancelled', why = ?, coming = '' where id = ?", why, a.id); await settle(c.db, a.id);

@@ -75,7 +75,7 @@ export const peopleGets = {
     const p = await record(c, int(i, "patient")), me = (await doctors(c.db)).find((d) => d.id === c.me.id) ?? no("Only a doctor can write a prescription.", 403);
     const last = await c.db.get<{ id: number; lines: string; advice: string }>("select id, lines, advice from rx where patient = ? and replaced is null order by id desc", p.id);
     return {
-      name: p.name, allergies: list<string>(p.allergies), signed: await signature(c.db, me.id), ready: Boolean(me.reg && me.qual), homeo: me.system === "homeopathy",
+      name: p.name, allergies: list<string>(p.allergies), asked: typeof p["asked"] === "string" ? { at: p["asked"], by: typeof p["asked_by"] === "number" ? await doctorName(c.db, p["asked_by"]) : "" } : null, signed: await signature(c.db, me.id), ready: Boolean(me.reg && me.qual), homeo: me.system === "homeopathy",
       items: (await items(c, `active = 1 and kind ${me.system === "homeopathy" ? "<> 'Consumable'" : "= 'Retail'"}`)).map((x) => ({ id: x.id, name: x.name, kind: x.kind, potency: x.potency, form: x.form, dose: x.dose, usable: x.usable, warn: allergyIn(p, x.contains) })),
       templates: (await c.db.all<{ id: number; name: string; advice: string; lines: string }>("select * from rx_templates where doctor = ? order by name", c.me.id)).map((t) => ({ ...t, lines: list<RxLine>(t.lines) })),
       last: last ? { id: last.id, advice: last.advice, lines: list<RxLine>(last.lines) } : null,

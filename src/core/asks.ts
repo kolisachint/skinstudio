@@ -59,6 +59,8 @@ export async function askCounts(c: Ctx): Promise<{ asks: number; urgent: number;
   const w = await c.db.all<{ urgent: number }>(`select a.urgent from asks a where ${LIVE} and ${forMe(c)}`);
   return { asks: w.length, urgent: w.filter((x) => x.urgent === 1).length, answered: (await c.db.get<{ n: number }>(`select count(*) n from asks a where a.status = 'answered' and ${byMe(c)}`))?.n ?? 0 };
 }
+/** The first requests for this person, for Today. */
+export const waitingFor = async (c: Ctx): Promise<{ id: Id; title: string; urgent: boolean }[]> => await Promise.all((await rows(c, `${LIVE} and ${forMe(c)} order by a.urgent desc, a.made, a.id limit 4`)).map(async (r) => { const a = await card(c, r); return { id: a.id, title: a.title, urgent: a.urgent }; }));
 /** The people this person may ask by name. The tenant doctor runs a practice of their own, so only reception and the owner turn to them, and the other way round. */
 const team = async (c: Ctx): Promise<{ id: Id; name: string; job: string; role: Role }[]> => (await c.db.all<{ id: number; name: string; role: Role }>("select id, name, role from users where active = 1 and id <> ? order by id", c.me.id))
   .filter((u) => (c.me.role === "tenant" ? ["owner", "reception"].includes(u.role) : u.role !== "tenant" || ["owner", "reception"].includes(c.me.role))).map((u) => ({ ...u, job: ROLE[u.role] }));
