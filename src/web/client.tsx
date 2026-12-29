@@ -44,7 +44,7 @@ export type Panel =
   | { kind: "expense" } | { kind: "user"; id?: number } | { kind: "service"; id?: number } | { kind: "plan"; id?: number } | { kind: "memberplan"; id?: number } | { kind: "text"; id: number } | { kind: "template"; id?: number }
   | { kind: "you" } | { kind: "todo" }
   | { kind: "desk"; appt: number } | { kind: "confirm"; lead: number } | { kind: "late"; appt: number } | { kind: "unfinished" } | { kind: "outcome"; call: number } | { kind: "tomove"; doctor: number }
-  | { kind: "next"; appt: number } | { kind: "asked"; patient: number } | { kind: "refuse"; appt: number } | { kind: "sendover"; patient: number } | AskFrom | { kind: "asks" } | { kind: "notice" } | { kind: "link"; patient: number; name: string; mobile: string; visit?: number; bill?: string };
+  | { kind: "next"; appt: number } | { kind: "asked"; patient: number } | { kind: "refuse"; appt: number } | { kind: "sendover"; patient: number } | AskFrom | { kind: "asks" } | { kind: "closeday"; date: string } | { kind: "notice" } | { kind: "link"; patient: number; name: string; mobile: string; visit?: number; bill?: string };
 export interface App {
   me: Me; can(r: Right): boolean;
   /** Counts up each time something changed, here or on another device. */
@@ -53,7 +53,10 @@ export interface App {
   do<K extends keyof Acts>(name: K, input?: object): Promise<Out<Acts[K]> | null>;
   /** For the steps that belong to the server itself, like backups. */
   post(path: string, input?: object, o?: { headers?: Record<string, string>; raw?: Blob }): Promise<Record<string, unknown> | null>;
-  tell(say: string, bad?: boolean): void; refresh(): void; leave(): void;
+  tell(say: string, bad?: boolean): void;
+  /** Something from a colleague that cannot wait: a line on top, with a button that opens it. */
+  ring(say: string, to: Panel): void;
+  refresh(): void; leave(): void;
 }
 export const AppContext = createContext<App | null>(null);
 export function useApp(): App { const a = useContext(AppContext); if (!a) throw new Error("No app"); return a; }

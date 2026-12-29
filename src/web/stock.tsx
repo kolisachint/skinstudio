@@ -3,7 +3,7 @@ import { useState } from "react";
 import { type Flag, FLAG } from "../core/words";
 import { clock, dmy, inr, plural } from "../core/kit";
 import { useApp, useGet, useNow, useOnce, useSend } from "./client";
-import { Because, Chips, Choose, Count, Empty, Field, Form, Open, paise, percent, rupees, same, springy, Tick, Wait, whole } from "./bits";
+import { Because, called, Chips, Choose, Count, Empty, Field, Form, Open, paise, percent, rupees, same, springy, Tick, Wait, whole } from "./bits";
 import { Icon } from "./icons";
 
 // The shelf: every item is a vial, and the level is what can really be used.
@@ -25,25 +25,29 @@ export function Shelf() {
       <div className="bar-top"><Chips from={LISTS} value={show as "all"} set={setShow} label="Which items" />{can("stockIn") && <button className="btn" onClick={() => open({ kind: "stockin" })}><Icon n="plus" />Stock in</button>}</div>
       <Wait q={q}><div className="shelf" data-part="Shelf">{list.map((i, n) => (
         <motion.button layout key={i.id} className="jar" initial={intro ? { opacity: 0, y: -40 } : false} animate={{ opacity: 1, y: 0 }} transition={{ ...springy, delay: intro ? n * 0.03 : 0 }} whileTap={{ scale: 0.95 }} onClick={() => open({ kind: "item", id: i.id })}>
-          <Vial i={i} play={intro} /><b>{i.name}</b><span><Count value={i.usable} /> {i.unit}{i.usable === 1 ? "" : "s"}</span><em className={i.flags[0] ?? "fine"}>{i.flags[0] ? FLAG[i.flags[0]] : "Good"}</em></motion.button>))}</div>
+          <Vial i={i} play={intro} /><b>{i.name}</b><span><Count value={i.usable} /> {i.unit}{i.usable === 1 ? "" : "s"}</span><em className={i.flags[0] ?? "fine"}>{i.flags[0] ? FLAG[i.flags[0]] : "Good"}</em>{i.order && <small>{i.order.ordered ? "Ordered" : "Asked for"}</small>}</motion.button>))}</div>
         {list.length === 0 && <Empty>{q.data?.length ? "Nothing in this list." : "No items yet. The owner adds the first one."}</Empty>}
         {can("owner") && <button className="btn ghost below" onClick={() => open({ kind: "itemedit" })}><Icon n="plus" size={20} />New item</button>}</Wait>
     </>
   );
 }
 export function ItemPanel({ id }: { id: number }) {
-  const app = useApp(), { can, open } = app, q = useGet("item", { id }), i = q.data, [sure, setSure] = useState(0), [batch, setBatch] = useState(""), [qty, setQty] = useState(""), [kind, setKind] = useState("waste"), [log, setLog] = useState(false);
+  const app = useApp(), { can, open } = app, q = useGet("item", { id }), i = q.data, [sure, setSure] = useState(0), [batch, setBatch] = useState(""), [qty, setQty] = useState(""), [kind, setKind] = useState("waste"), [log, setLog] = useState(false), [busy, run] = useSend(), waits = useGet(can("owner") ? "asks" : null).data?.waiting.find((a) => a.kind === "order" && a.item === id);
   if (!i) return <Wait q={q}>{null}</Wait>;
   const n = /^-?\d+$/.test(qty.trim()) ? Number(qty) : null;
+  // Someone asked already, or it is on its way: then there is nothing to ask again.
+  const low = i.flags.includes("low"), order = can("owner") ? low && !i.order?.ordered && <button className="btn" disabled={busy} onClick={() => run(() => (waits ? app.do("ask.answer", { id: waits.id, yes: true }) : app.do("ask.order", { item: id })))}>Mark it as ordered</button> : low && !i.order && <button className="btn" disabled={busy} onClick={() => run(() => app.do("ask.order", { item: id }))}>Ask the owner to order</button>;
   return (
     <>
       <div className="hero"><Vial i={i} big /><div><h2>{i.name}</h2><p>{plural(i.usable, i.unit)} you can use.<br />Order more at {i.reorder}.{i.kind !== "Consumable" && <><br />Sells for {inr(i.paise)}.</>}</p></div></div>
       {i.contains.length > 0 && <p className="hush">Contains {i.contains.join(", ").toLowerCase()}.</p>}
+      {i.order && <p className="row pay"><span><b>{i.order.ordered ? `Ordered on ${dmy(i.order.at)}` : `Asked by ${called(i.order.by)}`}</b><span>{i.order.ordered ? "New stock ends this by itself." : `${dmy(i.order.at)}. ${can("owner") ? "Mark it once it is ordered." : "The owner has the request."}`}</span></span></p>}
       <ul className="layers" data-part="Batches"><AnimatePresence initial={false}>{i.batches.map((b) => <motion.li layout key={b.id} className={b.dead ? "dead" : b.id === i.first ? "next" : ""} exit={{ opacity: 0, y: 40 }}><span><b>Batch {b.no}</b><span>{b.dead ? "Expired" : "Expires"} {dmy(b.expiry)}</span></span><strong><Count value={b.qty} /></strong>{b.dead ? (can("owner") ? <button className="btn small" onClick={() => { if (sure !== b.id) setSure(b.id); else void app.do("stock.out", { batch: b.id, kind: "expired" }); }}>{sure === b.id ? "Yes, write off" : "Write off"}</button> : <em>Owner writes off</em>) : <em>{b.id === i.first ? "Goes first" : "After"}</em>}</motion.li>)}</AnimatePresence></ul>
       {i.batches.length === 0 && <Empty>Nothing on the shelf.</Empty>}
-      <div className="stack">{i.kind === "Consumable" ? <Empty>Treatments use this up. Finishing a session takes it off by itself.</Empty> : can("money") && <button className="btn" disabled={i.usable === 0} onClick={() => open({ kind: "sell", item: id })}>Sell it</button>}
+      <div className="stack">{order}{i.kind === "Consumable" ? <Empty>Treatments use this up. Finishing a session takes it off by itself.</Empty> : can("money") && <button className={`btn ${order ? "ghost" : ""}`} disabled={i.usable === 0} onClick={() => open({ kind: "sell", item: id })}>Sell it</button>}
         <div className="two">{can("stockIn") && <Open to={{ kind: "stockin", item: id }}>Stock in</Open>}{can("owner") && <Open to={{ kind: "itemedit", id }}>Change item</Open>}</div>
         {can("owner") && i.batches.some((b) => !b.dead) && <Because ask="Wasted, or the count is wrong" go="Save" off={!batch || !n} send={async (why) => { if (await app.do("stock.out", { batch: Number(batch), kind, qty: n, why })) { setQty(""); setBatch(""); } }}><Chips from={[["waste", "Wasted"], ["adjust", "Correct the count"]] as const} value={kind as "waste"} set={setKind} label="What happened" /><Choose label="Batch" value={batch} set={setBatch} none="Choose a batch" from={i.batches.filter((b) => !b.dead).map((b) => [String(b.id), `${b.no}, ${b.qty} there`])} /><Field label={kind === "waste" ? "How many were wasted" : "Add or take away, for example -2"} value={qty} set={setQty} /></Because>}</div>
+      <button className="link" onClick={() => open({ kind: "ask", item: id, about: i.name, back: { kind: "item", id } })}>Ask a colleague about this</button>
       {i.moves.length > 0 && <details className="fold" open={log} onToggle={(e) => setLog(e.currentTarget.open)}><summary>Every move</summary><div className="rows">{i.moves.map((m) => <div className="row" key={m.id}><span><b>{m.why}</b><span>{dmy(m.date)}, {clock(m.time)}, batch {m.no}, {m.who}</span></span><strong>{m.qty > 0 ? `+${m.qty}` : m.qty}</strong></div>)}</div></details>}
     </>
   );
