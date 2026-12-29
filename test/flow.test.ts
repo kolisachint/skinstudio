@@ -39,6 +39,10 @@ test("the whole visit: website, reception, doctor, treatment, desk, next visit a
   // The doctor plans a treatment for today, prescribes a cream, and finishes.
   await doctor.do("plan.set", { appt: made.appt, service: 5, sessions: 3, date: TUE });
   const plan = await doctor.do("plan.set", { appt: made.appt, service: 5, sessions: 4, today: true });
+  // The file shows the open plan and the allergy words to those who write in it. Reception gets neither.
+  const file = await doctor.get("patient", { id: made.id }), front = await desk.get("patient", { id: made.id });
+  expect(file.plans).toMatchObject([{ id: plan.id, what: "Hydrafacial", sessions: 4 }]); expect(file.allergens).toContain("Latex");
+  expect([front.plans, front.allergens]).toEqual([[], undefined]);
   const cream = { type: "product", item: 8, name: "Sunscreen SPF 50", dose: "Every morning" }, rx = await doctor.do("rx.make", { patient: made.id, lines: [cream], complaint: "SECRET complaint", diagnosis: "SECRET diagnosis", notes: "SECRET notes", advice: "Stay out of the sun." });
   await doctor.do("visit.finish", { id: made.appt, note: "SECRET visit note" });
   // The desk: print, sell, take the money, book. None of the medical words.

@@ -4,7 +4,7 @@ import { STATUS } from "../core/words";
 import type { Slip } from "../core/flow";
 import { addDays, addMonth, clock, dmy, plural, weekday } from "../core/kit";
 import { type Panel, useApp, useGet, useNow, useSend } from "./client";
-import { Allergy, Area, Because, Chips, Days, Empty, Face, Field, first, Form, More, Open, Tick, useFresh, Wait } from "./bits";
+import { Allergy, Area, Because, Chips, Days, Empty, Face, Field, first, Form, More, Open, Tick, Wait } from "./bits";
 import { Path, step } from "./floor";
 import { Icon, type IconName } from "./icons";
 import { Ring } from "./people";
@@ -38,19 +38,20 @@ export function useHere(patient: number) {
 const wished = (w: string): string => { const m = /(\d\d)-(\d\d)-(\d{4})/.exec(w); return m ? `${m[3]}-${m[2]}-${m[1]}` : ""; };
 
 export function Visit({ id }: { id: number }) {
-  const app = useApp(), { open, can, me } = app, now = useNow(), q = useGet("visit", { id }), a = q.data, [moving, setMoving] = useState(false), [moved, setMoved] = useState(""), [date, setDate] = useState<string | null>(null), wish = wished(a?.wants ?? ""), strip = useFresh(), [busy, run] = useSend();
+  const app = useApp(), { open, can, me } = app, now = useNow(), q = useGet("visit", { id }), a = q.data, [moving, setMoving] = useState(false), [moved, setMoved] = useState(""), [date, setDate] = useState<string | null>(null), wish = wished(a?.wants ?? ""), [busy, run] = useSend();
   const on = date ?? (wish >= now.date ? wish : a && a.date > now.date ? a.date : now.date), slots = useGet(moving && a ? "slots" : null, { date: on, service: a?.service, patient: a?.patient, ignore: id }), free = useMemo(() => slots.data ?? [], [slots.data]);
   if (!a) return <Wait q={q}>{null}</Wait>;
   const early = ["booked", "confirmed"].includes(a.status), here = a.status === "arrived", room = a.status === "inroom", done = a.status === "done", off = ["cancelled", "noshow"].includes(a.status), book = can("book"), live = book && (early || here), past = a.date < now.date, staff = me.role === "staff";
-  const r = a.record as Record<string, string | number | null> | null, writer = r?.["by"] !== me.id ? a.team.find((t) => t.id === r?.["by"])?.name ?? "" : "", saved = staff && a.ready, prep = room || here || early ? a.prep.filter((u) => (a.used.find((x) => x.name === u.name)?.qty ?? 0) < u.qty) : [];
+  const r = a.record as Record<string, string | number | null> | null, writer = r?.["by"] !== me.id ? a.team.find((t) => t.id === r?.["by"])?.name ?? "" : "", saved = staff && a.ready, prep = (room && !a.ready) || (!past && (here || early)) ? a.prep.filter((u) => (a.used.find((x) => x.name === u.name)?.qty ?? 0) < u.qty) : [];
   // Reception does not read why someone refused, only that it happened. That person still stands at the desk.
   const atDesk = can("desk") && !a.away && (done || (a.today && a.status === "cancelled" && a.why === "Did not agree to the treatment"));
   const move = (say: string): Step => ({ say, go: () => setMoving(true) }), confirm: Step = { say: "They confirmed", go: () => app.do("visit.confirm", { id }) }, noshow = async () => { if (await app.do("visit.close", { id, as: "noshow" })) app.close(); }, pay: Step = { say: a.due > 0 ? "Take the payment" : "Open the bill", go: { kind: "bill", id: a.invoice ?? "" } };
+  const next: Step | null = a.next && !saved ? { say: a.next.word, off: Boolean(a.hold) && !a.next.ask, go: a.next.ask ? () => step(app, a) : async () => { const starts = here; if (await app.do(starts ? "visit.start" : "visit.arrive", { id }) && !(starts && a.writes)) app.close(); } } : null;
   const main: Step | null = atDesk ? { say: "At the desk", go: { kind: "desk", appt: id } }
-    : a.next && !saved ? { say: a.next.word, off: Boolean(a.hold) && !a.next.ask, go: a.next.ask ? () => step(app, a) : async () => { const starts = here; if (await app.do(starts ? "visit.start" : "visit.arrive", { id }) && !(starts && a.writes)) app.close(); } }
-    : past && early && book ? { say: "Did not come", go: noshow } : live && a.wants ? move("Move to another time") : a.status === "booked" && book ? confirm
+    : past && early && book ? { say: "Did not come", go: noshow } : live && (a.wants || past) ? move("Move to another time") : next ? next : a.status === "booked" && book ? confirm
     : off && book ? { say: "Book a new time", go: { kind: "book", who: a.patient, doctor: a.doctor } } : a.invoice && a.due > 0 && can("money") ? pay : null;
   const list: [unknown, Step][] = [
+    ...(next ? [[true, next] as [unknown, Step]] : []),
     [a.firstVisit && !a.asked && a.writes && (here || room), { say: "Any allergy?", go: { kind: "asked", patient: a.patient } }],
     [a.writes && me.doctors.some((d) => d.id === me.id) && (room || (done && a.today)), { say: "Prescribe", icon: "pen", go: { kind: "rx", patient: a.patient } }],
     [saved, { say: a.next?.word ?? "", go: () => step(app, a) }],
@@ -60,14 +61,14 @@ export function Visit({ id }: { id: number }) {
     [atDesk && off && book, { say: "Book a new time", go: { kind: "book", who: a.patient, doctor: a.doctor } }],
     [a.status === "booked" && book && !a.late, confirm],
     [a.writes && (room || done), { say: a.plan ? "Change the plan" : "Plan the next visit", go: { kind: "next", appt: id } }],
-    [a.writes && here && a.treatment, { say: "They do not agree", go: { kind: "refuse", appt: id } }],
+    [a.writes && here && !past && a.treatment, { say: "They do not agree", go: { kind: "refuse", appt: id } }],
   ];
   const side = list.filter(([yes, s]) => yes && s.say !== main?.say && !(s.say === "Move" && main?.say === "Move to another time")).map(([, s]) => s), cancel = live || (done && a.pack && can("owner"));
   const facts = [
     saved ? `Saved. ${a.short} can finish now.` : a.ready && a.next && `${writer ? `${first(writer)} has written the session. ` : "The session is written. "}Ready for you to finish.`,
-    a.firstVisit && (early || here || room) && `First visit.${a.asked ? (a.allergies.length ? "" : " No allergies.") : " Nobody has asked about allergies yet."}`,
+    a.firstVisit && (early || here || room) && `First visit.${early ? "" : a.asked ? (a.allergies.length ? "" : " No allergies.") : " Nobody has asked about allergies yet."}`,
     early && (a.lateMins >= me.settings.lateCall ? `${plural(a.lateMins, "minute")} late.${a.coming ? ` ${a.coming}.` : ""}` : a.coming && `${a.coming}.`),
-    a.expected !== null && (here ? a.expected > now.min + 1 : a.expected > a.start + 4) && `${a.short} is free at about ${clock(a.expected)}.`,
+    a.expected !== null && !(early && a.late) && (here ? a.expected > now.min + 1 : a.expected > a.start + 4) && `${a.short} is free at about ${clock(a.expected)}.`,
     a.wants && `Asks for ${a.wants.charAt(0).toLowerCase() === "a" ? a.wants.toLowerCase() : a.wants}.`,
     prep.length > 0 && `Get ready: ${prep.map((u) => `${u.qty} ${u.name}`).join(", ")}.`,
     a.plan && `Planned: ${planned(a.plan)}.`,
@@ -81,11 +82,11 @@ export function Visit({ id }: { id: number }) {
       {facts.length > 0 && <ul className="brief" data-part="What to know">{facts.map((f) => <li key={f}>{f}</li>)}</ul>}
       {a.pack && <Ring k={a.pack} />}
       {moved ? <div className="stack"><Lead>Moved to {moved}</Lead>{a.mobile && <Open quiet={false} to={{ kind: "link", patient: a.patient, name: a.name, mobile: a.mobile, visit: id }}>Send the new time</Open>}<button className="btn ghost" onClick={() => app.close()}>Close</button></div>
-        : moving ? <div className="stack" key={strip}><Lead>Choose another time</Lead><Days value={on} set={setDate} ahead={8} />
+        : moving ? <div className="stack"><Lead>Choose another time</Lead><Days value={on} set={setDate} ahead={8} />
           {!slots.data && <Wait q={slots}>{null}</Wait>}{free.map((d) => { const half = d.times.filter((t) => t % 30 === 0); return <div className="stack" key={d.id}><h4>{d.short}</h4><div className="chips">{(half.length ? half : d.times).map((t) => <button key={t} disabled={busy} aria-label={`${clock(t)} with ${d.short}`} onClick={() => run(async () => { if (await app.do("visit.move", { id, date: on, start: t, doctor: d.id })) { setMoving(false); setMoved(`${dmy(on)}, ${clock(t)}`); } })}>{clock(t)}</button>)}</div>{d.times.length === 0 && <Empty>Nothing is free that day.</Empty>}</div>; })}
           <button className="btn ghost" onClick={() => setMoving(false)}>Keep the time</button></div>
         : <div className="stack">
-          {!a.next && here && <Empty>{staff && a.treatment ? `${a.short} explains the treatment and the patient signs first.` : `${a.short} starts this visit.`}</Empty>}{!a.next && room && <Empty>{a.short} finishes this visit.</Empty>}
+          {!a.next && here && (past || staff || !a.hold) && <Empty>{past ? "This visit was not started that day. Move it, or cancel it." : staff && a.treatment ? `${a.short} explains the treatment and the patient signs first.` : `${a.short} starts this visit.`}</Empty>}{!a.next && room && <Empty>{a.short} finishes this visit.</Empty>}
           {a.hold && <Empty>{a.hold}.</Empty>}
           <Steps main={main} side={side} say={side.length > 2 || done ? "More for this visit" : early && a.late && !past ? "Did not come, or cancel" : "Cancel this visit"} more={cancel ? <>
             {early && a.late && !past && <button className="btn ghost" disabled={busy} onClick={() => run(noshow)}>Did not come</button>}
@@ -122,9 +123,11 @@ export function Next({ appt }: { appt: number }) {
 }
 /** The questions of a first visit. No allergy is an answer too, so it is written down. */
 export function Asked({ patient }: { patient: number }) {
-  const app = useApp(), q = useGet("patient", { id: patient }), p = q.data, { here } = useHere(patient), [on, setOn] = useState<string[] | null>(null), [none, setNone] = useState(false), [own, setOwn] = useState(""), [told, setTold] = useState<string | null>(null), [tries, setTries] = useState(0), [busy, run] = useSend();
+  const app = useApp(), q = useGet("patient", { id: patient }), p = q.data, { here } = useHere(patient), [on, setOn] = useState<string[] | null>(null), [no, setNone] = useState<boolean | null>(null), [own, setOwn] = useState(""), [told, setTold] = useState<string | null>(null), [tries, setTries] = useState(0), [busy, run] = useSend();
   if (!p) return <Wait q={q}>{null}</Wait>;
   const same = (x: string, y: string) => x.toLowerCase() === y.toLowerCase(), words = [...(p.allergens ?? []), ...p.allergies].filter((x, i, l) => l.findIndex((y) => same(x, y)) === i), picked = on ?? words.filter((x) => p.allergies.some((y) => same(x, y)));
+  // Someone who said no last time does not have to say it again.
+  const none = no ?? Boolean(p.asked && !p.allergies.length);
   const typed = own.split(",").map((x) => x.trim()).filter(Boolean).map((x) => words.find((y) => same(x, y)) ?? x), all = none ? [] : [...new Set([...picked, ...typed])], bad = none || all.length ? "" : "Choose what the patient reacts to, or No allergies.";
   if (!p.writes) return <><h2>Any allergy?</h2><Empty>Only the patient's doctor writes this down.</Empty></>;
   return (

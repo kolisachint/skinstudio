@@ -151,9 +151,9 @@ export function RxView({ id }: { id: number }) {
   return can("rx") ? <RxFull id={id} /> : can("desk") ? <RxDesk id={id} /> : <><h2>Prescription</h2><Empty>Only a doctor can open this.</Empty></>;
 }
 function RxDesk({ id }: { id: number }) {
-  const { open } = useApp(), q = useGet("desk.rx", { id }), x = q.data;
+  const { open } = useApp(), now = useNow().date, q = useGet("desk.rx", { id }), x = q.data, desk = useGet("day", { date: now }).data?.visits.find((v) => v.no === x?.no && v.status === "done" && !v.away);
   if (!x) return <><h2>Prescription</h2><Wait q={q}>{null}</Wait></>;
-  return <><h2>Prescription</h2><div className="paper wide">{paper(x)}</div><Steps main={{ say: "Print A5", icon: "print", go: () => printPage(paper(x), "A5") }} side={[{ say: "Print A4", go: () => printPage(paper(x), "A4") }]} say="More" /><button className="link" onClick={() => open(null)}>Close</button></>;
+  return <><h2>Prescription</h2><div className="paper wide">{paper(x)}</div><Steps main={{ say: "Print A5", icon: "print", go: () => printPage(paper(x), "A5") }} side={[{ say: "Print A4", go: () => printPage(paper(x), "A4") }]} say="More" /><button className="link" onClick={() => open(desk ? { kind: "desk", appt: desk.id } : null)}>{desk ? "Back to the desk" : "Close"}</button></>;
 }
 function RxFull({ id }: { id: number }) {
   const { open, me } = useApp(), now = useNow().date, q = useGet("rx", { id }), x = q.data, { here } = useHere(x?.patient ?? 0);
