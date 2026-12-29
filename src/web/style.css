@@ -161,3 +161,5 @@ a.btn,a.row{text-decoration:none;color:inherit}a.btn{color:var(--dk)}a.btn.ghost
 @media(max-width:759px){.sift{display:none}.bar-top.solo .btn,.bar-top>.btn:only-of-type{flex:1 1 44%}.bar-top .seg.by{order:2;flex:1 1 100%}.bar-top .seg.span{order:3}.till-top .when{flex:none}.till-top .days{display:none}.below{width:100%}.person{padding:16px 10px 14px;border-radius:24px}.person .face{width:64px;height:64px;font-size:23px}.big{font-size:52px}.tip{font-size:15px}}
 @media(min-width:760px) and (min-height:1100px){.river,.till{flex:none}.stream{flex:none;height:168px}.river.week .stream{height:112px}.cols{height:380px;flex:none}}
 @media(min-width:1100px) and (max-width:1399px){.bar-top{column-gap:12px}.bar-top .days button{width:53px}.bar-top .seg button{padding:0 13px}}
+.bar-top .btn.ghost{background:var(--panel)}
+@media(max-width:759px){.bar-top>.btn{font-size:17px;padding-inline:12px;white-space:nowrap}.bar-top>.date,.bar-top>label{flex:1 1 44%}.bar-top>.btn.ghost .icon{display:none}}
