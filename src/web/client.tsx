@@ -36,7 +36,7 @@ export type Me = Out<Gets["me"]>;
 export interface Note { id: number; say: string; bad: boolean; undo?: number }
 export type Panel =
   | { kind: "visit"; id: number } | { kind: "finish"; id: number } | { kind: "session"; id: number } | { kind: "consent"; patient: number; what: string; service?: number; back?: Panel }
-  | { kind: "person"; id: number } | { kind: "edit"; id: number } | { kind: "new"; name?: string; then?: "book" } | { kind: "rx"; patient: number; fix?: number } | { kind: "rxview"; id: number } | { kind: "photo"; patient: number } | { kind: "compare"; patient: number }
+  | { kind: "person"; id: number } | { kind: "edit"; id: number } | { kind: "new"; name?: string; then?: "book"; walkin?: boolean; service?: number } | { kind: "rx"; patient: number; fix?: number } | { kind: "rxview"; id: number } | { kind: "photo"; patient: number } | { kind: "compare"; patient: number }
   | { kind: "book"; who?: number; doctor?: number; date?: string; start?: number; walkin?: boolean; plan?: number; service?: number; back?: Panel } | { kind: "block"; doctor?: number; date?: string }
   | { kind: "bill"; id: string; back?: Panel } | { kind: "sell"; who?: number; item?: number } | { kind: "packsell"; who?: number } | { kind: "pack"; id: number; patient: number } | { kind: "advance"; patient: number }
   | { kind: "item"; id: number } | { kind: "stockin"; item?: number } | { kind: "itemedit"; id?: number }
@@ -44,7 +44,7 @@ export type Panel =
   | { kind: "expense" } | { kind: "user"; id?: number } | { kind: "service"; id?: number } | { kind: "plan"; id?: number } | { kind: "memberplan"; id?: number } | { kind: "text"; id: number } | { kind: "template"; id?: number }
   | { kind: "you" } | { kind: "todo" }
   | { kind: "desk"; appt: number } | { kind: "confirm"; lead: number } | { kind: "late"; appt: number } | { kind: "unfinished" } | { kind: "outcome"; call: number } | { kind: "tomove"; doctor: number }
-  | { kind: "next"; appt: number } | { kind: "asked"; patient: number } | { kind: "refuse"; appt: number } | { kind: "sendover"; patient: number } | AskFrom | { kind: "asks" } | { kind: "closeday"; date: string } | { kind: "notice" } | { kind: "link"; patient: number; name: string; mobile: string; visit?: number; bill?: string };
+  | { kind: "next"; appt: number } | { kind: "asked"; patient: number } | { kind: "refuse"; appt: number } | { kind: "sendover"; patient: number } | AskFrom | { kind: "asks" } | { kind: "closeday"; date: string } | { kind: "notice" } | { kind: "link"; patient: number; name: string; mobile: string; visit?: number; bill?: string; back?: Panel };
 export interface App {
   me: Me; can(r: Right): boolean;
   /** Counts up each time something changed, here or on another device. */

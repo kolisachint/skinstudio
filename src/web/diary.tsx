@@ -58,7 +58,7 @@ export function River({ day: start }: { day?: string | undefined }) {
                 const r = e.currentTarget.getBoundingClientRect();
                 open({ kind: "book", date: l.date, start: O + Math.floor((((e.clientX - r.left) / r.width) * SPAN) / 15) * 15, ...(l.doctor ? { doctor: l.doctor } : {}) });
               }}>
-                <h3>{l.name}</h3>
+                <h2>{l.name}</h2>
                 {l.away.map((b) => { const mine = b.id > 0 && can("book") && (me.role === "owner" || me.role === "reception" || l.doctor === me.id), s = { left: pct(b.start - O), width: pct(b.mins) }; return mine ? <button key={b.start} className="away can" style={s} onClick={() => open({ kind: "block", ...(l.doctor ? { doctor: l.doctor } : {}), date: l.date })}>{b.why}</button> : <span key={b.start} className="away" style={s}>{b.why}</span>; })}
                 {l.list.map((a) => <Leaf key={a.id} a={a} left={pct(a.start - O)} width={`calc(${pct(a.mins)} - 3px)`} live={can("book") && ["booked", "confirmed", "arrived"].includes(a.status) && a.date >= now.date} open={() => open({ kind: "visit", id: a.id })} drop={(i) => drop(a, i)} />)}
               </div>
@@ -71,11 +71,11 @@ export function River({ day: start }: { day?: string | undefined }) {
   );
 }
 function Leaf({ a, left, width, live, open, drop }: { a: Card; left: string; width: string; live: boolean; open: () => void; drop: (i: PanInfo) => Promise<boolean> }) {
-  const ctl = useAnimationControls(), moved = useRef(false);
+  const ctl = useAnimationControls(), moved = useRef(false), say = `${a.name}, ${a.what}, ${clock(a.start)}, ${STATUS[a.status]}${a.wants ? `. Wants another time: ${a.wants}` : ""}`;
   return (
     <motion.button layout layoutId={`b-${a.id}`} className={`leaf ${a.status} tone-${a.tone}`} style={{ left, width }} drag={fine && live} dragSnapToOrigin dragMomentum={false} whileDrag={{ scale: 1.05, zIndex: 40 }} onDragStart={() => { moved.current = true; }}
       onDragEnd={(_, i) => { void drop(i).then((ok) => { if (!ok) void ctl.start({ rotate: [0, -4, 4, -3, 2, 0], transition: { duration: 0.45 } }); }); setTimeout(() => { moved.current = false; }, 60); }}
-      animate={ctl} onClick={() => { if (!moved.current) open(); }} title={`${a.name}, ${a.what}, ${clock(a.start)}, ${STATUS[a.status]}${a.wants ? `. Wants another time: ${a.wants}` : ""}`}>
+      animate={ctl} onClick={() => { if (!moved.current) open(); }} title={say} aria-label={say}>
       {a.wants && <i className="wish"><Icon n="clock" size={16} /></i>}
       {a.mins < 30 ? <b className="ini">{initials(a.name)}</b> : <><b>{first(a.name)}</b><span>{a.what}</span></>}
     </motion.button>
@@ -83,15 +83,15 @@ function Leaf({ a, left, width, live, open, drop }: { a: Card; left: string; wid
 }
 
 /** Offers the private page with the time and the place. Nothing goes out by itself. */
-export function SendDetails({ send, children, as = "btn" }: { send: Send; children: string; as?: "btn" | "btn ghost" | "link" }) {
+export function SendDetails({ send, children, as = "btn", back }: { send: Send; children: string; as?: "btn" | "btn ghost" | "link"; back?: Panel | undefined }) {
   const { open } = useApp(), p = useGet("patient", { id: send.patient }).data;
-  return <button type="button" className={as} disabled={!p} onClick={() => p && open({ kind: "link", patient: send.patient, name: p.name, mobile: p.mobile ?? "", visit: send.appt })}>{children}</button>;
+  return <button type="button" className={as} disabled={!p} onClick={() => p && open({ kind: "link", patient: send.patient, name: p.name, mobile: p.mobile ?? "", visit: send.appt, ...(back ? { back } : {}) })}>{children}</button>;
 }
 /** What was just booked, and the offer to send it. */
 export function Booked({ say, send, here = false, back }: { say: string; send: Send; here?: boolean; back?: Panel | undefined }) {
   const app = useApp();
   return <><h2>{say}</h2><p>{here ? "They are on the list of people who wait." : "You can send a private page with the time and the place. Nothing goes out before you press send."}</p>
-    <div className="stack">{!here && <SendDetails send={send}>Send the visit details</SendDetails>}<button className={here ? "btn" : "btn ghost"} onClick={() => (back ? app.open(back) : app.close())}>{back ? "Back to the desk" : "Done"}</button>{here && <SendDetails send={send} as="btn ghost">Send the visit details</SendDetails>}</div></>;
+    <div className="stack">{!here && <SendDetails send={send} back={back}>Send the visit details</SendDetails>}<button className={here ? "btn" : "btn ghost"} onClick={() => (back ? app.open(back) : app.close())}>{back ? "Back to the desk" : "Done"}</button>{here && <SendDetails send={send} as="btn ghost" back={back}>Send the visit details</SendDetails>}</div></>;
 }
 /** Another time for a visit. A wished day and part of the day come first. One tap on a time moves the visit. */
 export function Move({ id, day = null, part = "", back, done }: { id: number; day?: string | null; part?: string; back?: () => void; done?: (r: { say: string; send: Send }) => void }) {
@@ -107,8 +107,8 @@ export function Move({ id, day = null, part = "", back, done }: { id: number; da
     {back && <button type="button" className="btn ghost" onClick={back}>Keep the time</button>}</div>;
 }
 
-/** Books a visit, or takes in someone who just walked in. Only free times are offered. */
-export function Book({ from }: { from: Extract<Panel, { kind: "book" }> }) {
+/** Books a visit, or takes in someone who just walked in. Only free times are offered. `booked` runs once it is saved. */
+export function Book({ from, booked }: { from: Extract<Panel, { kind: "book" }>; booked?: () => Promise<unknown> }) {
   const app = useApp(), { me, open } = app, now = useNow();
   const [who, setWho] = useState<number | null>(from.who ?? null), [service, setService] = useState<number | null>(from.service ?? null), [doctor, setDoctor] = useState<number | null>(from.doctor ?? null), [date, setDate] = useState(from.date && from.date >= now.date ? from.date : now.date), [at, setAt] = useState<number | null>(from.start ?? null), [walk, setWalk] = useState(from.walkin ?? false), [made, setMade] = useState<{ say: string; send: Send } | null>(null), [busy, run] = useSend();
   // The doctor's plan belongs to this patient and this treatment. Something else is a booking of its own.
@@ -122,7 +122,7 @@ export function Book({ from }: { from: Extract<Panel, { kind: "book" }> }) {
     <>
       <h2>{walk ? "Walk-in" : "Book a visit"}</h2>
       <Chips from={[["later", "Book a time"], ["now", "Here now"]] as const} value={walk ? "now" : "later"} set={(v) => { setWalk(v === "now"); if (v === "now") setDate(now.date); }} label="When" />
-      <Who id={who} set={(id) => { setWho(id); }} fresh={(name) => open({ kind: "new", name, then: "book" })} />
+      <Who id={who} set={(id) => { setWho(id); }} fresh={(name) => open({ kind: "new", name, then: "book", walkin: walk, ...(service ? { service } : {}) })} />
       <Allergy of={p?.allergies ?? []} />
       <h3>Treatment</h3><Chips from={offered.map((s) => [s.id, s.name] as const)} value={service} set={setService} label="Treatment" />
       {plan && <p className="hush">The doctor planned this.</p>}
@@ -133,8 +133,8 @@ export function Book({ from }: { from: Extract<Panel, { kind: "book" }> }) {
         {why && <motion.p className="warn" role="alert" key={why} initial={{ x: 0 }} animate={{ x: [0, -8, 8, -5, 0] }}>{why} {near.length ? "Close by:" : ""}</motion.p>}
         <div className="chips">{(why && near.length ? near : times.filter((t) => t % 30 === 0 || t === at)).map((t) => <button type="button" key={t} aria-pressed={at === t} onClick={() => setAt(t)}>{clock(t)}</button>)}</div>
         {times.length === 0 && !why && <Empty>Nothing is free that day{chosen ? ` with ${chosen.short}` : ""}. Try another day.</Empty>}</>}
-      {walk ? <button className="btn" disabled={!ok || busy} onClick={() => run(async () => { const r = await app.do("visit.walkin", { patient: who, service, plan }); if (r) setMade(r); })}>Check in now</button>
-        : <button className="btn" disabled={!ok || at === null || Boolean(why) || !chosen || busy} onClick={() => run(async () => { const r = await app.do("visit.book", { patient: who, service, doctor: chosen?.id, date, start: at, plan }); if (r) setMade(r); })}>{ok && at !== null && !why ? `Book ${clock(at)}` : "Book"}</button>}
+      {walk ? <button className="btn" disabled={!ok || busy} onClick={() => run(async () => { const r = await app.do("visit.walkin", { patient: who, service, plan }); if (r) { setMade(r); await booked?.(); } })}>Check in now</button>
+        : <button className="btn" disabled={!ok || at === null || Boolean(why) || !chosen || busy} onClick={() => run(async () => { const r = await app.do("visit.book", { patient: who, service, doctor: chosen?.id, date, start: at, plan }); if (r) { setMade(r); await booked?.(); } })}>{ok && at !== null && !why ? `Book ${clock(at)}` : "Book"}</button>}
     </>
   );
 }

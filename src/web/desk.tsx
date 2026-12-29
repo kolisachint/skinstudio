@@ -4,21 +4,31 @@ import { STATUS } from "../core/words";
 import { addDays, clock, daysFrom, dmy, inr, plural } from "../core/kit";
 import { useApp, useGet, useNow, useSend } from "./client";
 import { Area, Because, Chips, Days, Empty, Field, first, Form, More, Open, Tick, Wait, whole } from "./bits";
-import { Booked, Move } from "./diary";
+import { stand } from "./asks";
+import { Colleague } from "./care";
+import { Book, Booked, Move } from "./diary";
+import { useDraft } from "./draft";
 import { Icon } from "./icons";
 import { printPage } from "./print";
-import { clearsItself, deskSteps, firstIn, hour, inPart, offered, planPanel, planSay, printed, span, unfinishedFor, unwanted, wished, wishOf } from "./steps";
+import { atDesk, clearsItself, deskSteps, firstIn, hour, inPart, offered, passed, planPanel, planSay, printed, span, unfinishedFor, unwanted, waitsFor, wished, wishOf } from "./steps";
 
 // Reception's own steps: the desk after a visit, a website request, a late patient, the evening list and calls.
 
 /** Calls the number with one tap on a phone, and shows it for a phone that stands beside the screen. */
 export function Tel({ mobile, children, kind = "btn ghost", label }: { mobile: string; children: ReactNode; kind?: string; label?: string }) { return mobile ? <a className={kind} href={`tel:${mobile.replace(/\s/g, "")}`} aria-label={label}>{children}</a> : null; }
 
-/** Prints the finished prescription. It has no diagnosis, no notes and no allergies, because the server leaves them out. */
+/** Call an enquiry, or say that nobody answered. After several times it asks whether to give up. */
+export function Reach({ l }: { l: { id: number; mobile: string; tries: number } }) {
+  const app = useApp(), [close, setClose] = useState(false), [busy, run] = useSend();
+  if (close) return <div className="warn" role="alert"><p>Nobody answered {plural(l.tries, "time")}. Close this request?</p><div className="two"><button type="button" className="btn small" disabled={busy} onClick={() => run(async () => { if (await app.do("lead.status", { id: l.id, status: "lost" })) app.close(); })}>Close this request</button><button type="button" className="btn small ghost" onClick={() => app.close()}>Keep it</button></div></div>;
+  return <div className="two"><Tel mobile={l.mobile}><Icon n="calls" size={20} />Call them</Tel><button type="button" className="btn ghost" disabled={busy} onClick={() => run(async () => { const r = await app.do("lead.noanswer", { id: l.id }); if (r?.ask) setClose(true); else if (r) app.close(); })}>No answer</button></div>;
+}
+
+/** Prints the finished prescription, and the record says so. It has no diagnosis, no notes and no allergies, because the server leaves them out. */
 function PrintRx({ id, kind, size = "A5", children, done }: { id: number; kind: string; size?: "A4" | "A5"; children: ReactNode; done?: () => void }) {
-  const x = useGet("desk.rx", { id }).data;
+  const app = useApp(), x = useGet("desk.rx", { id }).data;
   const paper = x && <div className="rxprint"><header><h1>{x.clinic.name}</h1><p>{[x.clinic.address, x.clinic.phone].filter(Boolean).join(", ")}</p></header><p><b>{x.signed}</b></p><hr /><p><b>{x.name}</b>, {x.no}{x.age !== null ? `, ${x.age} years` : ""}, {x.gender === "F" ? "female" : x.gender === "M" ? "male" : "other"}<br />Date: {dmy(x.date)}</p><ol>{x.lines.map((l, i) => <li key={i}><b>{l.name}{l.potency && !l.name.includes(l.potency) ? ` ${l.potency}` : ""}</b>{l.form && ` (${l.form.toLowerCase()})`}<br />{[l.dose, l.often, l.days].filter(Boolean).join(", ")}</li>)}</ol>{x.advice && <p><b>Advice</b><br />{x.advice}</p>}{x.follow && <p>Next visit: {dmy(x.follow)}</p>}<p className="sign">Signature</p><footer>Prescription {x.id}{x.version > 1 ? `, version ${x.version}` : ""}</footer></div>;
-  return <button type="button" className={kind} disabled={!paper} onClick={() => { if (!paper) return; printPage(paper, size); printed.add(id); done?.(); }}>{children}</button>;
+  return <button type="button" className={kind} disabled={!paper} onClick={() => { if (!paper) return; printPage(paper, size); printed.add(id); void app.do("desk.printed", { id }); done?.(); }}>{children}</button>;
 }
 
 type Warn = { say: string; stop: boolean } | null;
@@ -30,10 +40,12 @@ function useWarnings(items: number[], who: number): Map<number, Warn> {
 }
 /** The products of the prescription. Reception ticks what the patient wants, and one bill has them all. */
 function Products({ who, appt, sell, main }: { who: number; appt: number; sell: { item: number; name: string; paise: number }[]; main: boolean }) {
-  const app = useApp(), [on, setOn] = useState<number[]>([]), [sure, setSure] = useState(false), [busy, run] = useSend(), warn = useWarnings(sell.map((s) => s.item), who), w = (id: number) => warn.get(id) ?? null, want = sell.filter((s) => on.includes(s.item) && !w(s.item)?.stop), check = want.some((s) => w(s.item));
+  const app = useApp(), [on, setOn] = useState<number[]>([]), [sure, setSure] = useState(false), [busy, run] = useSend(), warn = useWarnings(sell.map((s) => s.item), who), w = (id: number) => warn.get(id) ?? null, asked = useGet("asks").data?.mine.filter((a) => a.kind === "sale" && a.patient === who) ?? [], want = sell.filter((s) => on.includes(s.item) && !w(s.item)?.stop), check = want.some((s) => w(s.item));
+  // The question to the doctor and the answer stand here. A yes that is used up can be asked again.
+  const told = (item: number) => { const a = asked.find((x) => x.item === item); return a && !(a.status === "answered" && a.yes) ? <p role="status"><b>{stand(a)}</b></p> : null; };
   const leave = (rest: { item: number }[]) => { for (const s of rest) unwanted.add(`${appt}-${s.item}`); app.refresh(); };
   return <div className="goods">{sell.map((s) => <div key={s.item}>{w(s.item)?.stop
-      ? <div className="warn"><span><b>{s.name}</b><br />{w(s.item)?.say}</span><Open to={{ kind: "ask", what: "sale", patient: who, item: s.item, about: s.name, back: { kind: "desk", appt } }}>Ask the doctor</Open></div>
+      ? <div className="warn"><span><b>{s.name}</b><br />{w(s.item)?.say}</span>{told(s.item) ?? <Open to={{ kind: "ask", what: "sale", patient: who, item: s.item, about: s.name, back: { kind: "desk", appt } }}>Ask the doctor</Open>}</div>
       : <Tick on={on.includes(s.item)} set={(v) => { setSure(false); setOn((o) => (v ? [...o, s.item] : o.filter((x) => x !== s.item))); }}><b>{s.name}</b>, {inr(s.paise)}</Tick>}</div>)}
     {want.map((s) => w(s.item)).filter((x) => x !== null).map((x) => <p className="warn" role="alert" key={x.say}>{x.say}</p>)}
     {check && <Tick on={sure} set={setSure}>I have checked this with the patient</Tick>}
@@ -41,9 +53,11 @@ function Products({ who, appt, sell, main }: { who: number; appt: number; sell: 
 }
 /** After the visit: print, sell, take the money, book the next visit, and say goodbye. */
 export function Desk({ appt }: { appt: number }) {
-  const app = useApp(), now = useNow().date, q = useGet("desk", { appt }), d = q.data, v = useGet("visit", { id: appt }).data, p = useGet(v ? "patient" : null, { id: v?.patient }).data, soon = useGet(v ? "links" : null, { patient: v?.patient }).data?.visits.find((x) => x.date > now), [ask, setAsk] = useState(false), [busy, run] = useSend();
+  const app = useApp(), now = useNow().date, q = useGet("desk", { appt }), d = q.data, v = useGet("visit", { id: appt }).data, p = useGet(v ? "patient" : null, { id: v?.patient }).data, soon = useGet(v ? "links" : null, { patient: v?.patient }).data?.visits.find((x) => x.date > now), day = useGet("day", { date: now }).data?.visits ?? [], [ask, setAsk] = useState(false), [busy, run] = useSend();
   if (!d || !v || !p) return <Wait q={q}><Empty>One moment…</Empty></Wait>;
-  const name = first(v.name), sell = d.sell.filter((s) => !unwanted.has(`${appt}-${s.item}`)), bills = p.bills.filter((b) => !b.cancelled && b.date === now), due = bills.filter((b) => b.due > 0), before = p.due - due.reduce((t, b) => t + b.due, 0);
+  const name = first(v.name), sell = d.sell.filter((s) => !unwanted.has(`${appt}-${s.item}`)), bills = p.bills.filter((b) => !b.cancelled && (b.date === now || b.date === v.date)), due = bills.filter((b) => b.due > 0), before = p.due - due.reduce((t, b) => t + b.due, 0), old = p.bills.filter((b) => !b.cancelled && b.due > 0 && !due.includes(b)).sort((a, b) => (a.date < b.date ? -1 : 1))[0];
+  // A treatment of today that follows the first visit: nobody goes home yet. At the end one tap sends this person home from all of today's visits.
+  const waits = waitsFor(day, { id: appt, patient: v.patient }), too = day.filter((x) => x.patient === v.patient && x.id !== appt && atDesk(x) && !x.plan);
   const steps = deskSteps({ rx: d.rx.length, unprinted: d.rx.filter((x) => !printed.has(x.id)).length, sell: sell.length, bills: bills.length, due: due.length, plan: d.plan !== null }), next = steps.find((s) => !s.done)?.key, kind = (k: string, n = 0) => `btn small ${k === next && n === 0 ? "" : "ghost"}`;
   const later = d.plan ? undefined : soon;
   if (v.away) return <><h2>{v.name}</h2><p>{name} has gone home.</p><button className="btn ghost" onClick={() => app.open({ kind: "visit", id: appt })}>Open the visit</button></>;
@@ -58,8 +72,9 @@ export function Desk({ appt }: { appt: number }) {
           : d.plan && line("book", false, "Book the next visit", planSay(d.plan), <button className={kind("book")} aria-label={`${d.plan.today ? "Walk-in now" : "Book"}, ${d.plan.what}`} onClick={() => d.plan && app.open(planPanel(v.patient, d.plan, now, { kind: "desk", appt }))}>{d.plan.today ? "Walk-in now" : "Book"}</button>,
             ask ? <div className="warn"><p>Take this off the list? Nobody will remind {name}. If you leave it, you get a call to make on a later day.</p><div className="two"><button className="btn small" disabled={busy} onClick={() => run(async () => { if (await app.do("plan.drop", { id: d.plan?.id })) setAsk(false); })}>Take it off</button><button className="btn small ghost" onClick={() => setAsk(false)}>Leave it</button></div></div> : <button className="link" onClick={() => setAsk(true)}>Not now</button>))}
         {later && line("later", true, "Next visit is booked", `${later.what}, ${dmy(later.date)}, ${clock(later.start)}`, null)}</ol>}
-      {before > 0 && <p className="hush">{inr(before)} is still open from before today.</p>}
-      <button className={next ? "btn ghost" : "btn"} disabled={busy} onClick={() => run(async () => { if (await app.do("visit.away", { id: appt })) app.close(); })}>{name} can go home</button>
+      {before > 0 && <div className="row"><span><b>{inr(before)}</b><span>is still open from before today</span></span>{old && <button className="btn small ghost" aria-label={`Take the payment for ${old.id}, ${dmy(old.date)}`} onClick={() => app.open({ kind: "bill", id: old.id, back: { kind: "desk", appt } })}>Take</button>}</div>}
+      {waits ? <><p className="known"><Icon n="check" size={20} />{name} {waits.status === "inroom" ? "is in the room" : "waits"} for {waits.what} now</p><button className={next ? "btn ghost" : "btn"} onClick={() => app.close()}>Done for now</button></>
+        : <button className={next ? "btn ghost" : "btn"} disabled={busy} onClick={() => run(async () => { for (const x of too) if (!await app.do("visit.away", { id: x.id })) return; if (await app.do("visit.away", { id: appt })) app.close(); })}>{name} can go home</button>}
       <More say="Something else"><Open to={{ kind: "ask", what: "help", appt, patient: v.patient, about: v.name, back: { kind: "desk", appt } }}>Ask for help</Open><Open to={{ kind: "visit", id: appt }}>Open the visit</Open>{d.rx.map((x) => <PrintRx key={x.id} id={x.id} kind="btn ghost" size="A4" done={app.refresh}>Print the prescription on A4</PrintRx>)}</More>
     </>
   );
@@ -76,7 +91,7 @@ type Lead = NonNullable<ReturnType<typeof useGet<"leads">>["data"]>["list"][numb
 function ConfirmForm({ l }: { l: Lead }) {
   // Words like "Hydrafacial" name the treatment just as well as a choice on the website.
   const app = useApp(), { me } = app, asked = l.service ?? me.services.find((s) => s.active && s.name.toLowerCase() === l.interest.trim().toLowerCase())?.id ?? null, now = useNow(), ahead = useGet("home").data?.next ?? addDays(now.date, 1), [f, setF] = useState({ age: "", dob: "", gender: "", guardian: "" }), [notice, setNotice] = useState(false), [agreed, setAgreed] = useState(false), [busy, run] = useSend();
-  const [service, setService] = useState<number | null>(asked), [doctor, setDoctor] = useState<number | null>(null), [day, setDay] = useState<string | null>(null), [at, setAt] = useState<number | null>(null), [change, setChange] = useState(asked === null), [close, setClose] = useState(false);
+  const [service, setService] = useState<number | null>(asked), [doctor, setDoctor] = useState<number | null>(null), [day, setDay] = useState<string | null>(null), [at, setAt] = useState<number | null>(null), [change, setChange] = useState(asked === null);
   const wish = l.day && l.day >= now.date ? l.day : ahead, date = day ?? wish, docs = me.doctors.filter((d) => !l.known || !d.tenant), treats = me.services.filter((s) => s.active && docs.some((d) => d.does.includes(s.id))), slots = useGet(service === null ? null : "slots", { date, service, patient: l.known?.id ?? null });
   // The clinic's own doctors come first. The day and the part of the day are what the person asked for, until someone chooses another time.
   const mine = (id: number) => me.doctors.find((d) => d.id === id)?.tenant ?? false, free = [...(slots.data ?? [])].sort((a, b) => Number(mine(a.id)) - Number(mine(b.id))), one = free.find((d) => d.id === doctor) ?? free.find((d) => firstIn(d.times, l.part) !== null) ?? free.find((d) => d.times.length) ?? free[0], times = one?.times ?? [], start = at !== null && times.includes(at) ? at : firstIn(times, l.part), fits = inPart(times, l.part), few = !change && fits.length > 0;
@@ -85,8 +100,7 @@ function ConfirmForm({ l }: { l: Lead }) {
   return (
     <>
       <h2>{l.name}</h2><p>{l.service ? `${l.interest}. ${wishOf(l)}` : l.interest}<br />{l.mobile}{l.tries > 0 && <><br />Called {l.tries === 1 ? "once" : `${l.tries} times`}, no answer</>}</p>
-      {close && <div className="warn" role="alert"><p>Nobody answered {plural(l.tries, "time")}. Close this request?</p><div className="two"><button className="btn small" disabled={busy} onClick={lost}>Close this request</button><button className="btn small ghost" onClick={() => app.close()}>Keep it</button></div></div>}
-      {!close && <div className="two"><Tel mobile={l.mobile}><Icon n="calls" size={20} />Call them</Tel><button className="btn ghost" disabled={busy} onClick={() => run(async () => { const r = await app.do("lead.noanswer", { id: l.id }); if (r?.ask) setClose(true); else if (r) app.close(); })}>No answer</button></div>}
+      <Reach l={l} />
       <Form busy={busy} go={start === null ? "Choose a time" : `Book ${clock(start)} and confirm`} off={service === null || !one || start === null} send={() => run(async () => { const r = await app.do("lead.confirm", { id: l.id, service, doctor: one?.id, date, start, gender: f.gender, dob: f.dob, age: f.dob ? null : whole(f.age), guardian: f.guardian, agreed, notice }); if (r) app.open({ kind: "link", patient: r.send.patient, name: l.name, mobile: l.mobile, visit: r.send.appt }); })}>
         {change ? <><h3>Treatment</h3><Chips from={treats.map((s) => [s.id, s.name] as const)} value={service} set={(v) => { setService(v); setAt(null); }} label="Treatment" />{free.length > 0 && <><h3>Doctor</h3><Chips from={free.map((d) => [d.id, d.short] as const)} value={one?.id ?? null} set={setDoctor} label="Doctor" /></>}<h3>Day</h3><Days value={date} set={setDay} ahead={8} /></>
           : <button type="button" className="row" onClick={() => setChange(true)}><span><b>{what}{one && ` with ${one.short}`}</b><span>{wishOf({ day: date, part: "" })}</span></span><strong className="link">Change</strong></button>}
@@ -99,52 +113,56 @@ function ConfirmForm({ l }: { l: Lead }) {
           {minor && <><Field label="Guardian's name" value={f.guardian} set={set("guardian")} /><Tick on={agreed} set={setAgreed}>The guardian agrees</Tick></>}
           <Tick on={notice} set={setNotice}>Privacy notice given</Tick></>}
       </Form>
-      <More say="Something else"><Open to={{ kind: "message", lead: l.id, name: l.name, mobile: l.mobile }}>Message on WhatsApp</Open><Open to={{ kind: "lead", id: l.id }}>Change the enquiry</Open>{!close && <button className="btn ghost" disabled={busy} onClick={lost}>Close this request</button>}</More>
+      <More say="Something else"><Open to={{ kind: "message", lead: l.id, name: l.name, mobile: l.mobile }}>Message on WhatsApp</Open><Open to={{ kind: "lead", id: l.id }}>Change the enquiry</Open><button className="btn ghost" disabled={busy} onClick={lost}>Close this request</button></More>
     </>
   );
 }
 
 /** Someone who has not come yet: call, write down what they said, or offer another time. */
 export function Late({ appt }: { appt: number }) {
-  const app = useApp(), now = useNow(), q = useGet("visit", { id: appt }), a = q.data, [move, setMove] = useState(false), [own, setOwn] = useState(""), [busy, run] = useSend();
+  const app = useApp(), now = useNow(), q = useGet("visit", { id: appt }), a = q.data, [move, setMove] = useState(false), { v: own, set: setOwn, clear } = useDraft(`late-${appt}`, ""), [busy, run] = useSend();
   if (!a) return <Wait q={q}>{null}</Wait>;
   if (move) return <><h2>Move {a.name}</h2><p>{a.what}, booked for {clock(a.start)}</p><Move id={appt} back={() => setMove(false)} /></>;
   if (a.status !== "booked" && a.status !== "confirmed") return <><h2>{a.name}</h2><p>{STATUS[a.status]}</p><Open to={{ kind: "visit", id: appt }}>Open the visit</Open></>;
-  const late = now.min - a.start, offer = late >= app.me.settings.lateMove && !a.coming, say = (word: string) => run(async () => { if (await app.do("visit.coming", { id: appt, say: word })) app.close(); });
+  // What they said on the phone counts until ten minutes after the time they gave.
+  const late = now.min - a.start, coming = passed(a, now.min) ? "" : a.coming, offer = late >= app.me.settings.lateMove && !coming, say = (word: string) => run(async () => { if (await app.do("visit.coming", { id: appt, say: word })) { clear(); app.close(); } });
   return (
     <>
-      <h2>{a.name}</h2><p>{a.what} with {a.short} at {clock(a.start)}<br /><b className="due">{a.coming || (late > 0 ? `${span(late)} late` : "Expected")}</b></p>
+      <h2>{a.name}</h2><p>{a.what} with {a.short} at {clock(a.start)}<br /><b className="due">{coming || (late > 0 ? `${span(late)} late` : "Expected")}</b>{a.coming && !coming && <><br />They said: {a.coming}</>}</p>
       <div className="stack">{offer && <button className="btn" onClick={() => setMove(true)}>Offer a new time</button>}<Tel mobile={a.mobile} kind={offer ? "btn ghost" : "btn"}><Icon n="calls" size={20} />Call {a.mobile}</Tel></div>
       <h3>Coming in</h3><div className="chips" role="group" aria-label="When they come">{[10, 20, 30].map((n) => <button key={n} disabled={busy} onClick={() => say(`Here about ${hour(now.min + n)}`)}>{n} minutes</button>)}</div>
       <div className="two"><button className="btn ghost" disabled={busy} onClick={() => run(async () => { if (await app.do("visit.arrive", { id: appt })) app.close(); })}>Check in</button>{!offer && <button className="btn ghost" onClick={() => setMove(true)}>Move the visit</button>}</div>
       <More say="Did not come, or something else">{late >= 0 && <button className="btn ghost" disabled={busy} onClick={() => run(async () => { if (await app.do("visit.close", { id: appt, as: "noshow" })) app.close(); })}>Did not come</button>}
         <form className="form" onSubmit={(e) => { e.preventDefault(); if (own.trim()) void say(own.trim()); }}><Field label="What they said" value={own} set={setOwn} placeholder="For example Stuck in traffic" /><button className="btn ghost" disabled={busy || !own.trim()}>Save</button></form><Open to={{ kind: "visit", id: appt }}>Open the visit</Open></More>
+      <Colleague appt={appt} patient={a.patient} about={`${a.name}, ${a.what}`} back={{ kind: "late", appt }} />
     </>
   );
 }
 
 /** Visits that nobody finished. The list stays until it is empty. */
 export function Unfinished() {
-  const app = useApp(), q = useGet("unfinished"), list = unfinishedFor(q.data ?? [], app.can("desk") || !app.can("session"));
+  const app = useApp(), q = useGet("unfinished"), list = unfinishedFor(q.data ?? [], app.can("desk") || !app.can("session"), app.can("desk"));
   return <><h2>Not finished</h2><Wait q={q}>{list.length ? <p>Say how each visit ended.</p> : <Empty>Every visit is finished.</Empty>}<div className="rows">{list.map((a) => <Left key={a.id} a={a} />)}</div></Wait></>;
 }
 function Left({ a }: { a: Card }) {
-  const app = useApp(), [busy, run] = useSend(), inside = a.status === "inroom";
-  return <div className="row tall"><span><b>{a.name}</b><span>{a.what}, {dmy(a.date)}, {clock(a.start)}</span><span>{inside ? `Still in the ${a.roomName.toLowerCase()}` : a.status === "arrived" ? "Checked in, and never seen" : "Never checked in"}</span></span>
-    <div className="acts reach">{inside ? (a.next?.ask === "finish" ? <button className="btn small" onClick={() => app.open({ kind: "finish", id: a.id })}>Finish</button> : <button className="btn small ghost" onClick={() => app.open({ kind: "ask", what: "help", to: a.doctor, appt: a.id, patient: a.patient, about: a.name })}>Ask {a.short} to finish</button>)
-      : <>{a.status !== "arrived" && <button className="btn small ghost" disabled={busy} onClick={() => run(() => app.do("visit.close", { id: a.id, as: "noshow" }))}>Did not come</button>}<Because ask="Cancel" go="Cancel the visit" send={(why) => app.do("visit.close", { id: a.id, as: "cancelled", why })} /></>}</div></div>;
+  const app = useApp(), past = a.date < useNow().date, [busy, run] = useSend(), inside = a.status === "inroom", here = a.status === "arrived", done = a.status === "done", ask = (say: string) => <button className="btn small ghost" onClick={() => app.open({ kind: "ask", what: "help", to: a.doctor, appt: a.id, patient: a.patient, about: a.name, back: { kind: "unfinished" } })}>{say}</button>;
+  return <div className="row tall"><span><b>{a.name}</b><span>{a.what}, {dmy(a.date)}, {clock(a.start)}</span><span>{inside ? `Still in the ${a.roomName.toLowerCase()}` : here ? "Checked in, but the visit was never started" : done ? "Done, but nobody sent them home" : "Never checked in"}</span>{here && <span>{past ? (a.mine ? "It cannot be started or finished after that day. Cancel it." : `It cannot be finished after that day. Ask ${a.short} what happened, or cancel it.`) : a.mine ? "Start it, or cancel it." : `${a.short} can still start and finish it today.`}</span>}</span>
+    <div className="acts reach">{inside ? (a.next?.ask === "finish" ? <button className="btn small" onClick={() => app.open({ kind: "finish", id: a.id })}>Finish</button> : ask(`Ask ${a.short} to finish`))
+      : done ? <button className="btn small" onClick={() => app.open({ kind: "desk", appt: a.id })}>At the desk</button> : <>{here && !a.mine && ask(`Ask ${a.short}`)}{!here && <button className="btn small ghost" disabled={busy} onClick={() => run(() => app.do("visit.close", { id: a.id, as: "noshow" }))}>Did not come</button>}<Because ask="Cancel" go="Cancel the visit" send={(why) => app.do("visit.close", { id: a.id, as: "cancelled", why })} /></>}</div></div>;
 }
 
 /** How a call ended. What the call is about stands on top, so the person who calls has it ready. */
 export function Outcome({ call }: { call: number }) {
-  const app = useApp(), now = useNow().date, q = useGet("calls"), kept = useRef<Call | undefined>(undefined), f = q.data?.find((x) => x.id === call) ?? kept.current, was = useGet(f?.appt ? "visit" : null, { id: f?.appt }), old = was.data, [bad, setBad] = useState(false), [note, setNote] = useState(""), [moved, setMoved] = useState<Parameters<typeof Booked>[0] | null>(null), [busy, run] = useSend();
+  const app = useApp(), now = useNow().date, q = useGet("calls"), kept = useRef<Call | undefined>(undefined), f = q.data?.find((x) => x.id === call) ?? kept.current, was = useGet(f?.appt ? "visit" : null, { id: f?.appt }), old = was.data, [booking, setBooking] = useState(false), [bad, setBad] = useState(false), [note, setNote] = useState(""), [moved, setMoved] = useState<Parameters<typeof Booked>[0] | null>(null), [busy, run] = useSend();
   kept.current = f;
   if (moved) return <Booked {...moved} />;
+  // This call goes off the list only once something is booked.
+  if (booking && f) return <Book from={{ kind: "book", who: f.patient, ...(old ? { service: old.service } : {}) }} booked={() => app.do("call.done", { id: f.id, result: "book", note })} />;
   if (!f) return <Wait q={q}><Empty>This call is done.</Empty></Wait>;
   if (f.appt && !old && !was.error) return <Empty>One moment…</Empty>;
-  const name = first(f.name), end = (result: string, then: () => void = app.close) => run(async () => { if (await app.do("call.done", { id: f.id, result, note })) then(); }), wish = wished(f.why), move = f.kind === "move" && f.appt !== null && f.appt === old?.id && ["booked", "confirmed", "arrived"].includes(old.status);
+  const name = first(f.name), end = (result: string) => run(async () => { if (await app.do("call.done", { id: f.id, result, note })) app.close(); }), wish = wished(f.why), move = f.kind === "move" && f.appt !== null && f.appt === old?.id && ["booked", "confirmed", "arrived"].includes(old.status);
   // A booking that takes the call off the list by itself needs no mark first.
-  const book = () => { const go = () => app.open(f.plan ? planPanel(f.patient, f.plan, now) : { kind: "book", who: f.patient, ...(old ? { service: old.service } : {}) }); if (clearsItself(f)) go(); else void end("book", go); };
+  const book = () => { if (clearsItself(f)) app.open(f.plan ? planPanel(f.patient, f.plan, now) : { kind: "book", who: f.patient, ...(old ? { service: old.service, doctor: old.doctor } : {}) }); else setBooking(true); };
   return (
     <>
       <h2>{f.name}</h2><p>{f.why}{f.plan && <><br />{planSay(f.plan)}</>}</p>

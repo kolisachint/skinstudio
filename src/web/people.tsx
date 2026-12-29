@@ -4,9 +4,11 @@ import type { RxLine } from "../core/people";
 import { addDays, clock, daysFrom, digits, dmy, inr, plural, weekday } from "../core/kit";
 import { type Panel, save, useApp, useGet, useNow, useOnce, useSend } from "./client";
 import { Allergy, Area, Because, Chips, Choose, Empty, Face, Field, Form, More, Open, same, springy, Tick, Wait, whole } from "./bits";
-import { Need, openOn, planned, type Step, Steps, useHere } from "./care";
+import { Asked, Careful, Colleague, Kept, Need, openOn, planned, type Step, Steps, useHere } from "./care";
+import { useDraft } from "./draft";
 import { Icon } from "./icons";
 import { printPage } from "./print";
+import { printed } from "./steps";
 
 // Patients: the crowd, one person's story, prescriptions, consent and photos.
 
@@ -117,14 +119,19 @@ export function PatientForm({ id, name, lead, done }: { id?: number; name?: stri
 // ---------- prescriptions ----------
 const BLANK: RxLine = { type: "product", item: null, name: "", potency: "", form: "", dose: "", often: "", days: "" };
 export function Rx({ patient, fix }: { patient: number; fix?: number | undefined }) {
-  const app = useApp(), now = useNow().date, q = useGet("rxStart", { patient }), old = useGet(fix ? "rx" : null, { id: fix }).data, d = q.data, [lines, setLines] = useState<RxLine[]>([]), [f, setF] = useState({ complaint: "", diagnosis: "", notes: "", advice: "" }), [follow, setFollow] = useState(addDays(now, 14)), [ok, setOk] = useState(false), [name, setName] = useState<string | null>(null), [edit, setEdit] = useState<number | null>(null), [busy, run] = useSend(), took = useRef(false), [tries, setTries] = useState(0), short = lines.findIndex((l) => l.name.trim().length < 2 || !l.dose.trim());
-  useEffect(() => { if (old && !took.current) { took.current = true; setLines(old.lines); setF({ complaint: old.complaint, diagnosis: old.diagnosis, notes: old.notes, advice: old.advice }); if (old.follow && old.follow > now) setFollow(old.follow); } }, [old, now]);
+  const app = useApp(), now = useNow().date, q = useGet("rxStart", { patient }), old = useGet(fix ? "rx" : null, { id: fix }).data, d = q.data, text = useDraft(`rx-${patient}-${fix ?? 0}`, { lines: [] as RxLine[], f: { complaint: "", diagnosis: "", notes: "", advice: "" }, follow: addDays(now, 14) }), { lines, f, follow } = text.v, [asking, setAsking] = useState(false), [ok, setOk] = useState(false), [name, setName] = useState<string | null>(null), [edit, setEdit] = useState<number | null>(null), [busy, run] = useSend(), took = useRef(text.was), [tries, setTries] = useState(0), short = lines.findIndex((l) => l.name.trim().length < 2 || !l.dose.trim());
+  type Text = typeof text.v;
+  const put = <K extends keyof Text>(k: K) => (x: Text[K] | ((o: Text[K]) => Text[K])) => text.set((o) => ({ ...o, [k]: typeof x === "function" ? (x as (o: Text[K]) => Text[K])(o[k]) : x })), setLines = put("lines"), setF = put("f"), setFollow = put("follow");
+  useEffect(() => { if (old && !took.current) { took.current = true; text.set({ lines: old.lines, f: { complaint: old.complaint, diagnosis: old.diagnosis, notes: old.notes, advice: old.advice }, follow: old.follow && old.follow > now ? old.follow : addDays(now, 14) }, false); } }, [old, now, text.was]);
   if (!d) return <Wait q={q}>{null}</Wait>;
+  if (asking) return <Asked patient={patient} after={() => setAsking(false)} />;
   const warn = lines.flatMap((l) => (d.items.find((i) => i.id === l.item)?.warn ?? []).map((x) => `${l.name} contains ${x.toLowerCase()}. ${d.name} is allergic to it.`)), set = (n: number, over: Partial<RxLine>) => setLines((o) => o.map((l, k) => (k === n ? { ...l, ...over } : l)));
   const add = (i: (typeof d.items)[number]) => { setOk(false); setLines((o) => [...o, { type: i.kind === "Medicine" ? "homeo" : "product", item: i.id, name: i.name, potency: i.potency, form: i.form, dose: i.dose, often: "", days: "" }]); }, copy = (x: { lines: RxLine[]; advice: string }) => { setOk(false); setLines(x.lines.filter((l) => l.item === null || d.items.some((i) => i.id === l.item))); setF((o) => ({ ...o, advice: x.advice })); };
   return (
     <LayoutGroup>
       <h2>{fix ? `Correct the prescription of ${d.name}` : `Prescription for ${d.name}`}</h2><Allergy of={d.allergies} />
+      {!d.asked && !d.allergies.length && <div className="warn"><p>Nobody has asked {d.name} about allergies yet.</p><button type="button" className="btn small ghost" onClick={() => setAsking(true)}>Ask now</button></div>}
+      <Kept on={text.was} again={() => { took.current = false; setEdit(null); text.clear(); }} />
       {!d.ready && <p className="warn">Your degree and registration number are missing, so nothing can be finalised. The owner adds them in Team.</p>}
       {lines.length === 0 && (d.last || d.templates.length > 0) && <div className="chips">{d.last && <button onClick={() => d.last && copy(d.last)}>Repeat the last one</button>}{d.templates.map((t) => <button key={t.id} onClick={() => copy(t)}>{t.name}</button>)}</div>}
       <div data-part="Lines" className={`paper ${warn.length && !ok ? "alarm" : ""}`}><AnimatePresence initial={false}>{lines.map((l, n) => <motion.div layout key={`${l.item ?? "x"}${n}`} className="line">
@@ -137,9 +144,10 @@ export function Rx({ patient, fix }: { patient: number; fix?: number | undefined
       <Area label="Advice to the patient" value={f.advice} set={(v) => setF({ ...f, advice: v })} /><Area label="Notes for the record, not printed" value={f.notes} set={(v) => setF({ ...f, notes: v })} />
       <h3>{follow ? `See again on ${dmy(follow)}` : "No follow-up"}</h3><Chips from={[[7, "1 week"], [14, "2 weeks"], [28, "4 weeks"], [0, "None"]] as const} value={follow ? daysFrom(now, follow) : 0} set={(n) => setFollow(n ? addDays(now, n) : "")} label="Follow-up" />
       {(follow || (fix && app.me.role !== "tenant")) && <Empty>{[follow && "Reception books it.", fix && app.me.role !== "tenant" && `Reception calls ${d.name} today about the new version.`].filter(Boolean).join(" ")}</Empty>}
-      <button className="btn" disabled={!lines.length || (warn.length > 0 && !ok) || !d.ready || busy} onClick={() => { if (short >= 0) { setEdit(short); setTries(tries + 1); return; } void run(async () => { const r = await app.do("rx.make", { patient, lines, ...f, follow, checked: ok, ...(fix ? { fix } : {}) }); if (r) app.open({ kind: "rxview", id: r.id }); }); }}><Icon n="lock" size={20} />Finalise and lock</button>
+      <button className="btn" disabled={!lines.length || (warn.length > 0 && !ok) || !d.ready || busy} onClick={() => { if (short >= 0) { setEdit(short); setTries(tries + 1); return; } void run(async () => { const r = await app.do("rx.make", { patient, lines, ...f, follow, checked: ok, ...(fix ? { fix } : {}) }); if (r) { text.clear(); app.open({ kind: "rxview", id: r.id }); } }); }}><Icon n="lock" size={20} />Finalise and lock</button>
       {name === null ? <button className="link" disabled={!lines.length} onClick={() => setName("")}>Keep as a template</button> : <form className="pair" onSubmit={(e) => { e.preventDefault(); void app.do("template.save", { name, lines, advice: f.advice }).then((r) => r && setName(null)); }}><Field label="Template name" value={name} set={setName} autoFocus /><button className="btn ghost">Save template</button></form>}
       <p className="hush">Signed by {d.signed}.{d.homeo ? "" : " Homeopathic medicines need a registered homeopath."}</p>
+      <Colleague appt={d.visit ?? undefined} patient={patient} about={`Prescription for ${d.name}`} back={{ kind: "rx", patient, ...(fix ? { fix } : {}) }} />
     </LayoutGroup>
   );
 }
@@ -151,9 +159,10 @@ export function RxView({ id }: { id: number }) {
   return can("rx") ? <RxFull id={id} /> : can("desk") ? <RxDesk id={id} /> : <><h2>Prescription</h2><Empty>Only a doctor can open this.</Empty></>;
 }
 function RxDesk({ id }: { id: number }) {
-  const { open } = useApp(), now = useNow().date, q = useGet("desk.rx", { id }), x = q.data, desk = useGet("day", { date: now }).data?.visits.find((v) => v.no === x?.no && v.status === "done" && !v.away);
+  const app = useApp(), { open } = app, now = useNow().date, q = useGet("desk.rx", { id }), x = q.data, desk = useGet("day", { date: now }).data?.visits.find((v) => v.no === x?.no && v.status === "done" && !v.away);
   if (!x) return <><h2>Prescription</h2><Wait q={q}>{null}</Wait></>;
-  return <><h2>Prescription</h2><div className="paper wide">{paper(x)}</div><Steps main={{ say: "Print A5", icon: "print", go: () => printPage(paper(x), "A5") }} side={[{ say: "Print A4", go: () => printPage(paper(x), "A4") }]} say="More" /><button className="link" onClick={() => open(desk ? { kind: "desk", appt: desk.id } : null)}>{desk ? "Back to the desk" : "Close"}</button></>;
+  const print = (size: "A5" | "A4") => () => { printPage(paper(x), size); printed.add(id); void app.do("desk.printed", { id }); };
+  return <><h2>Prescription</h2><div className="paper wide">{paper(x)}</div><Steps main={{ say: "Print A5", icon: "print", go: print("A5") }} side={[{ say: "Print A4", go: print("A4") }]} say="More" /><button className="link" onClick={() => open(desk ? { kind: "desk", appt: desk.id } : null)}>{desk ? "Back to the desk" : "Close"}</button></>;
 }
 function RxFull({ id }: { id: number }) {
   const { open, me } = useApp(), now = useNow().date, q = useGet("rx", { id }), x = q.data, { here } = useHere(x?.patient ?? 0);
@@ -169,25 +178,26 @@ type Rec = Record<"area" | "energy" | "pulse" | "passes" | "shots" | "skin" | "a
 const SKINS = ["No reaction", "Mild redness", "Other reaction"] as const;
 /** Staff log the session. The doctor sees the same form, checks it and finishes. The body area, the machine and the skin come first, the rest stands behind one tap. */
 export function Session({ id, finish }: { id: number; finish: boolean }) {
-  const app = useApp(), { me } = app, now = useNow().date, q = useGet("visit", { id }), a = q.data, [r, setR] = useState<Rec | null>(null), [tries, setTries] = useState(0), [item, setItem] = useState(""), [busy, run] = useSend(), shelf = useGet(!finish && app.can("session") ? "stock" : null).data?.filter((i) => i.kind === "Consumable") ?? [];
-  useEffect(() => { if (a && !r) { const o = a.record as Record<string, string | number | null> | null, g = (k: string) => String(o?.[k] ?? ""); setR({ area: g("area"), energy: g("energy"), pulse: g("pulse"), passes: g("passes"), shots: g("shots"), skin: g("skin"), adverse: g("adverse"), note: g("note"), next: g("next"), operator: g("operator") || String(me.id) }); } }, [a, r, me.id]);
-  if (!a || !r) return <Wait q={q}>{null}</Wait>;
+  const app = useApp(), { me } = app, now = useNow().date, q = useGet("visit", { id }), a = q.data, text = useDraft<Partial<Rec>>(`visit-${id}`, {}), [sure, setSure] = useState(false), [tries, setTries] = useState(0), [item, setItem] = useState(""), [busy, run] = useSend(), shelf = useGet(!finish && app.can("session") ? "stock" : null).data?.filter((i) => i.kind === "Consumable") ?? [];
+  // What this person typed lies over what is written down already, so a colleague's words are not lost.
+  const o = a?.record as Record<string, string | number | null> | null | undefined, g = (k: string) => String(o?.[k] ?? ""), r: Rec = { area: g("area"), energy: g("energy"), pulse: g("pulse"), passes: g("passes"), shots: g("shots"), skin: g("skin"), adverse: g("adverse"), note: g("note"), next: g("next"), operator: g("operator") || String(me.id), ...text.v }, setR = (n: Partial<Rec>) => text.set((x) => ({ ...x, ...n }));
+  if (!a) return <Wait q={q}>{null}</Wait>;
   if (a.status !== "inroom") return <><h2>{finish ? "Finish visit" : "Log session"}</h2><Empty>{a.status === "done" ? "This visit is finished." : "Start the visit first."}</Empty></>;
-  const s = (k: keyof Rec) => (v: string) => setR({ ...r, [k]: v }), last = a.last as Record<string, string> | null, treat = a.treatment, bad = treat && !r.area.trim() ? "area" : treat && !r.skin ? "skin" : treat && r.skin === "Other reaction" && r.adverse.trim().length < 3 ? "adverse" : "";
-  const input = { id, ...r, operator: treat ? Number(r.operator) : null, next: r.next || null }, tenant = me.role === "tenant", call = openOn(addDays(now, 1), me.settings.closed);
+  const s = (k: keyof Rec) => (v: string) => setR({ [k]: v }), wary = a.prep.filter((u) => u.warn), last = a.last as Record<string, string> | null, treat = a.treatment, bad = treat && !r.area.trim() ? "area" : treat && !r.skin ? "skin" : treat && r.skin === "Other reaction" && r.adverse.trim().length < 3 ? "adverse" : wary.length && !sure ? "sure" : "";
+  const input = { id, ...r, checked: sure, operator: treat ? Number(r.operator) : null, next: r.next || null }, tenant = me.role === "tenant", call = openOn(addDays(now, 1), me.settings.closed);
   // The doctor of the visit and the owner hear about a reaction, but nobody is told what they wrote themselves.
   const told = a.doctor === me.id ? (me.role === "owner" ? "" : "The owner is told, and reception") : me.role === "owner" ? `${a.short} is told, and reception` : `${a.short} and the owner are told, and reception`, tells = tenant ? "" : `${told || "Reception"} calls ${call === addDays(now, 1) ? "tomorrow" : `on ${weekday(call)}`}.`;
   const rest = [a.machine === null && r.energy && `energy ${r.energy}`, a.machine === null && r.pulse && `pulse ${r.pulse}`, r.passes && `passes ${r.passes}`, r.shots && `shots ${r.shots}`, a.record && `done by ${a.team.find((t) => String(t.id) === r.operator)?.name ?? ""}`, r.note && `note: ${r.note}`, !finish && r.next && `next session ${dmy(r.next)}`].filter(Boolean).join(", ");
   const machine = <div className="pair"><Field label="Energy" value={r.energy} set={s("energy")} /><Field label="Pulse width" value={r.pulse} set={s("pulse")} /></div>;
   return (
-    <Form title={finish ? `Finish ${a.name}` : `Session of ${a.name}`} busy={busy} go={finish ? "Finish visit" : "Save session"} send={() => { setTries(tries + 1); if (!bad) return run(async () => {
-      if (!finish) { if (await app.do("session.log", input)) app.open({ kind: "visit", id }); return; }
+    <><Form title={finish ? `Finish ${a.name}` : `Session of ${a.name}`} busy={busy} go={finish ? "Finish visit" : "Save session"} send={() => { setTries(tries + 1); if (!bad) return run(async () => {
+      if (!finish) { if (await app.do("session.log", input)) { text.clear(); app.open({ kind: "visit", id }); } return; }
       // After a consultation comes one last question: what is next? Unless the doctor has planned it already.
-      if (await app.do("visit.finish", input)) app.open(treat || a.plan ? null : { kind: "next", appt: id });
+      if (await app.do("visit.finish", input)) { text.clear(); app.open(treat || a.plan ? null : { kind: "next", appt: id }); }
     }); }}>
-      <p className="hush">{a.what} with {a.short}</p><Allergy of={a.allergies} />
+      <p className="hush">{a.what} with {a.short}</p><Allergy of={a.allergies} /><Careful of={wary} /><Kept on={text.was} again={text.clear} />
       {treat && <>
-        {last && !r.energy && !r.area && <button type="button" className="btn ghost" onClick={() => setR({ ...r, area: last["area"] ?? "", energy: last["energy"] ?? "", pulse: last["pulse"] ?? "", passes: last["passes"] ?? "", shots: last["shots"] ?? "" })}>Same settings as {dmy(last["date"] ?? "")}</button>}
+        {last && !r.energy && !r.area && <button type="button" className="btn ghost" onClick={() => setR({ area: last["area"] ?? "", energy: last["energy"] ?? "", pulse: last["pulse"] ?? "", passes: last["passes"] ?? "", shots: last["shots"] ?? "" })}>Same settings as {dmy(last["date"] ?? "")}</button>}
         <Need n={tries} bad={bad === "area" ? "Write the body area." : ""}><Field label="Body area" value={r.area} set={s("area")} /></Need>
         {a.machine !== null && machine}
         <Need n={tries} bad={bad === "skin" ? "Choose how the skin reacted." : ""}><h3>How did the skin react?</h3><Chips from={same(SKINS)} value={r.skin as (typeof SKINS)[number]} set={s("skin")} label="Skin reaction" /></Need>
@@ -202,8 +212,9 @@ export function Session({ id, finish }: { id: number; finish: boolean }) {
         {!finish && <Field label="Next session" type="date" value={r.next} set={s("next")} />}
         {!finish && shelf.length > 0 && <div className="pair"><Choose label="Used from stock" value={item} set={setItem} none="Choose an item" from={shelf.map((i) => [String(i.id), `${i.name}, ${i.usable} left`])} /><button type="button" className="btn ghost" disabled={!item || busy} onClick={() => run(async () => { if (await app.do("session.use", { id, item: Number(item), qty: 1 })) setItem(""); })}>Use 1</button></div>}</div></details>}
       {a.used.length > 0 && <Empty>Used so far: {a.used.map((u) => `${u.qty} × ${u.name}`).join(", ")}</Empty>}
+      {wary.length > 0 && <Need n={tries} bad={bad === "sure" ? "Check this first." : ""}><Tick on={sure} set={setSure}>I have checked this with the patient</Tick></Need>}
       <p className="hush">{finish ? `${a.will}${a.uses.length ? ` Takes ${a.uses.map((u) => `${u.qty} × ${u.name}`).join(" and ")} from stock.` : ""}${a.mine ? "" : ` The record says ${me.name} wrote this for ${a.short}.`}` : `${a.short} checks this and finishes the visit.`}</p>
-    </Form>
+    </Form><Colleague appt={id} patient={a.patient} about={`${a.name}, ${a.what}`} back={{ kind: finish ? "finish" : "session", id }} /></>
   );
 }
 
@@ -214,15 +225,15 @@ function Pad({ set }: { set: (path: string) => void }) {
   return <div className="pad"><svg ref={box} viewBox="0 0 400 160" role="img" aria-label="Sign here" onPointerDown={(e) => { on.current = true; e.currentTarget.setPointerCapture(e.pointerId); setD((o) => `${o}M${at(e)} `); }} onPointerMove={(e) => { if (on.current) setD((o) => `${o}L${at(e)} `); }} onPointerUp={() => { on.current = false; setD((o) => { set(o.trim()); return o; }); }}><path d="M24 128H376" className="rule" /><path d={d} /></svg><button type="button" className="link" onClick={() => { setD(""); set(""); }}>Clear</button></div>;
 }
 export function Consent({ from }: { from: Extract<Panel, { kind: "consent" }> }) {
-  const app = useApp(), q = useGet("consentText", { patient: from.patient, kind: from.what, ...(from.service ? { service: from.service } : {}) }), t = q.data, [who, setWho] = useState<string | null>(null), [sig, setSig] = useState(""), [busy, run] = useSend(), signer = who ?? t?.signer ?? "", visit = from.what === "treatment" && from.back?.kind === "visit" ? from.back.id : null;
+  const app = useApp(), q = useGet("consentText", { patient: from.patient, kind: from.what, ...(from.service ? { service: from.service } : {}) }), t = q.data, { v: who, set: setWho, clear } = useDraft<string | null>(`consent-${from.patient}-${from.what}-${from.service ?? 0}`, null), [sig, setSig] = useState(""), [busy, run] = useSend(), signer = who ?? t?.signer ?? "", visit = from.what === "treatment" && from.back?.kind === "visit" ? from.back.id : null;
   if (!t) return <Wait q={q}>{null}</Wait>;
   return (
-    <Form title={`Consent: ${t.what}`} busy={busy} go="Save consent" extra={visit !== null && <button type="button" className="btn ghost" onClick={() => app.open({ kind: "refuse", appt: visit })}>They do not agree</button>} off={sig.length < 20 || signer.trim().length < 3} send={() => run(async () => { if (await app.do("consent.sign", { patient: from.patient, kind: from.what, service: from.service ?? null, signer, signature: sig })) app.open(from.back ?? null); })}>
+    <><Form title={`Consent: ${t.what}`} busy={busy} go="Save consent" extra={visit !== null && <button type="button" className="btn ghost" onClick={() => app.open({ kind: "refuse", appt: visit })}>They do not agree</button>} off={sig.length < 20 || signer.trim().length < 3} send={() => run(async () => { if (await app.do("consent.sign", { patient: from.patient, kind: from.what, service: from.service ?? null, signer, signature: sig })) { clear(); app.open(from.back ?? null); } })}>
       <p className="hush">{t.patient}. Text version {t.version}.</p><p className="text">{t.body}</p>
       <Field label={t.minor ? "The guardian signs. Name" : "Who signs"} value={signer} set={setWho} />
       <div><h3>Signature</h3><Pad set={setSig} /></div>
       {from.what === "treatment" && <p className="hush">This covers the treatment only. Photos and offers need their own consent.</p>}
-    </Form>
+    </Form><Colleague appt={visit ?? undefined} patient={from.patient} about={`Consent of ${t.patient}`} back={from} /></>
   );
 }
 

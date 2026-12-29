@@ -291,7 +291,7 @@ test("what nobody finished stands on a list: today after closing, and every earl
   await desk.do("visit.close", { id: by(20), as: "noshow" }); expect((await calls(20, "missed"))[0]?.["date"]).toBe("2026-12-31");
   expect((await desk.refused("do", "visit.close", { id: by(7), as: "noshow" })).code).toBe(400);
   await desk.do("visit.close", { id: by(7), as: "cancelled", why: "Went home before the visit" });
-  expect((await desk.get("unfinished")).some((v) => [5, 7, 20].includes(v.patient))).toBe(false);
+  expect((await desk.get("unfinished")).some((v) => v.status !== "done" && [5, 7, 20].includes(v.patient))).toBe(false);
 });
 test("private page: another time, clear when dealt with, and a cancelled visit is offered again", async () => {
   const me = { key: DEMO_LINKS.visit, code: DEMO_CODE }, omkar = await of(16);

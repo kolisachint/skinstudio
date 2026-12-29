@@ -6,7 +6,7 @@ import { save, useApp, useGet, useNow, useOnce, useSend } from "./client";
 import { Because, Chips, Choose, Count, DateBox, Empty, Face, Field, Area, Form, More as Fold, Open, paise, same, springy, Tick, useNarrow, Wait, waLink, Who } from "./bits";
 import { PatientForm, Ring } from "./people";
 import { Admin, ADMIN } from "./admin";
-import { Tel } from "./desk";
+import { Reach, Tel } from "./desk";
 import { Icon, type IconName } from "./icons";
 import { wished, wishOf } from "./steps";
 
@@ -21,7 +21,7 @@ export function More({ at }: { at: string | undefined }) {
   const view: Record<string, ReactNode> = { leads: <Leads />, calls: <Calls />, packages: <Packages />, members: <Members />, referrals: <Referrals />, reports: <Reports />, spending: <Spending /> };
   // A phone shows the list of places first. One tap opens a place, and one tap goes back.
   if (useNarrow()) { const on = all.find((p) => p[0] === at); return on ? <><div className="back-top"><button className="btn small ghost" onClick={() => go("more")}><Icon n="back" size={20} />More</button><h2>{on[1]}</h2></div>{view[on[0]] ?? <Admin at={on[0]} />}</> : <div className="places">{all.map(([k, t]) => <button key={k} onClick={() => go(`more/${k}`)}><Icon n={ICONS[k] ?? "more"} size={26} /><b>{t}</b></button>)}</div>; }
-  return <><div className="tabs" role="tablist" aria-label="More" ref={(el) => { const on = el?.querySelector<HTMLElement>("[aria-selected=true]"); if (el && on) el.scrollLeft = on.offsetLeft - el.clientWidth / 2 + on.clientWidth / 2; }}>{all.map(([k, t]) => <button key={k} role="tab" aria-selected={k === here} onClick={() => go(`more/${k}`)}>{k === here && <motion.i layoutId="tab" className="blob" />}<span>{t}</span></button>)}</div>{view[here ?? ""] ?? <Admin at={here ?? ""} />}</>;
+  return <><nav className="tabs" aria-label="More" ref={(el) => { const on = el?.querySelector<HTMLElement>("[aria-current]"); if (el && on) el.scrollLeft = on.offsetLeft - el.clientWidth / 2 + on.clientWidth / 2; }}>{all.map(([k, t]) => <button key={k} aria-current={k === here ? "page" : undefined} style={k === here ? { color: "var(--dk)" } : undefined} onClick={() => go(`more/${k}`)}>{k === here && <motion.i layoutId="tab" className="blob" />}<span>{t}</span></button>)}</nav>{view[here ?? ""] ?? <Admin at={here ?? ""} />}</>;
 }
 
 // ---------- enquiries ----------
@@ -46,7 +46,8 @@ function LeadForm({ l }: { l: Lead | undefined }) {
     <>
       {l && <><div className="tone-sand"><Face name={l.name} big tone="sand" /></div><h2>{l.name}</h2><p>{l.mobile}<br />{l.interest}{l.service && `. ${wishOf(l)}`}{l.tries > 0 && <><br />{called(l.tries)}</>}</p>
         <div className="stack"><button className="btn" onClick={() => app.open({ kind: "confirm", lead: l.id })}>{l.service ? "Confirm this request" : "Book a visit"}</button>
-          <div className="two"><Tel mobile={l.mobile}><Icon n="calls" size={20} />Call</Tel><Open to={{ kind: "message", lead: l.id, name: l.name, mobile: l.mobile }}>WhatsApp</Open></div>
+          {!l.patient && l.status !== "lost" ? <Reach l={l} /> : <Tel mobile={l.mobile}><Icon n="calls" size={20} />Call</Tel>}
+          <Open to={{ kind: "message", lead: l.id, name: l.name, mobile: l.mobile }}>WhatsApp</Open>
           <Fold say="Where this stands"><Chips from={STEPS.filter((x) => x[0] !== "converted")} value={l.status as "new"} set={(v) => void app.do("lead.status", { id: l.id, status: v })} label="Where this stands" /><Open to={{ kind: "convert", id: l.id }}>Make a patient without a visit</Open></Fold></div></>}
       <Details l={l}><Form title={l ? "" : "New enquiry"} busy={busy} go="Save" send={() => run(async () => { if (await app.do("lead.save", { ...(l ? { id: l.id } : {}), ...f, offers })) app.close(); })}>
         <Field label="Name" value={f.name} set={s("name")} /><Field label="Mobile, 10 digits" inputMode="tel" value={f.mobile} set={s("mobile")} /><Field label="Interested in" value={f.interest} set={s("interest")} />
@@ -60,9 +61,9 @@ export function Convert({ id }: { id: number }) {
   const app = useApp(), l = useGet("leads").data?.list.find((x) => x.id === id);
   return l ? <PatientForm lead={l} done={(p) => app.open({ kind: "book", who: p })} /> : <Empty>One moment…</Empty>;
 }
-/** Fills a template with the name and opens WhatsApp. The person presses send there. */
-export function Message({ name, mobile }: { name: string; mobile: string }) {
-  const { me } = useApp(), list = useGet("leads").data?.messages.filter((m) => !m.promo) ?? [], [text, setText] = useState<string | null>(null), fill = (b: string) => b.replaceAll("{name}", name.split(" ")[0] ?? name).replaceAll("{clinic}", me.settings.clinic), body = text ?? fill(list[0]?.body ?? "");
+/** Fills a template with the name and opens WhatsApp. The person presses send there. An enquiry was never treated here, so it starts with the text for an enquiry. */
+export function Message({ name, mobile, lead = false }: { name: string; mobile: string; lead?: boolean }) {
+  const { me } = useApp(), all = useGet("leads").data?.messages.filter((m) => !m.promo), enquiry = (m: { name: string }) => /enquir/i.test(m.name), list = [...(all ?? [])].sort((a, b) => (lead ? Number(enquiry(b)) - Number(enquiry(a)) : 0)), [text, setText] = useState<string | null>(null), fill = (b: string) => b.replaceAll("{name}", name.split(" ")[0] ?? name).replaceAll("{clinic}", me.settings.clinic), body = text ?? (all ? fill((lead ? list.find(enquiry) : list[0])?.body ?? "Hello {name}, this is {clinic}.") : "");
   return <><h2>Message {name}</h2><div className="chips">{list.map((m) => <button key={m.id} aria-pressed={body === fill(m.body)} onClick={() => setText(fill(m.body))}>{m.name}</button>)}</div><Area label="Message" rows={5} value={body} set={setText} /><a className="btn" href={waLink(mobile, body)} target="_blank" rel="noreferrer">Open WhatsApp</a><p className="hush">This opens WhatsApp for {mobile} with the text filled in. Nothing is sent until you press send there.{me.settings.demo ? " Demo numbers do not exist, so WhatsApp will say so." : ""}</p></>;
 }
 /** A list to go through one by one. Offers show only the people who agreed to them. */
