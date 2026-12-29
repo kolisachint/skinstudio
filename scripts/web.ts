@@ -2,7 +2,7 @@
 const read = (p: string) => Bun.file(p).text();
 export async function page(entry = "src/web/main.tsx"): Promise<string> {
   const r = await Bun.build({ entrypoints: [entry], target: "browser", format: "esm", minify: true, define: { "process.env.NODE_ENV": '"production"' }, loader: { ".sql": "text" } });
-  const js = (await r.outputs[0]!.text()).replaceAll("</script", "<\\/script").replaceAll("<!--", "<\\!--"), font = Buffer.from(await Bun.file("src/web/font/gabarito-latin-wght-normal.woff2").arrayBuffer()).toString("base64");
+  const js = (await r.outputs[0]!.text()).replaceAll("</script", "<\\/script").replaceAll("<!--", "<\\!--").replaceAll("\uFFFD", "\\uFFFD"), font = Buffer.from(await Bun.file("src/web/font/gabarito-latin-wght-normal.woff2").arrayBuffer()).toString("base64");
   const css = `@font-face{font-family:Gabarito;font-weight:400 900;font-display:swap;src:url(data:font/woff2;base64,${font}) format("woff2")}\n${await read("src/web/style.css")}`;
   return (await read("src/web/index.html")).replace("__CSS__", () => css).replace("__JS__", () => js);
 }
