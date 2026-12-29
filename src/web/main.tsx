@@ -69,6 +69,8 @@ function Shell({ leave }: { leave: (why: string) => void }) {
   }, [refresh]);
   const tell = useCallback((say: string, bad = false, undo?: number) => { const id = ++count.current; setNote({ id, say, bad, ...(undo === undefined ? {} : { undo }) }); setTimeout(() => setNote((n) => (n?.id === id ? null : n)), undo ? 9000 : bad ? 7000 : 4500); }, []);
   const ring = useCallback((say: string, to: Panel) => { const id = ++count.current; setBell({ id, say, to }); setTimeout(() => setBell((n) => (n?.id === id ? null : n)), 15_000); }, []);
+  // Whoever has the list open has seen the news.
+  useEffect(() => { if (panel?.kind === "asks") setBell(null); }, [panel, bell]);
   useEffect(() => { const hear = (e: Event) => tell(String((e as CustomEvent).detail)); window.addEventListener("say", hear); return () => window.removeEventListener("say", hear); }, [tell]);
   const go = useCallback((v: string) => { setView(v); setPanel(null); window.scrollTo({ top: 0 }); try { history.pushState(null, "", `#${v}`); } catch { /* a page inside another page may not change its address */ } }, []);
   const app = useMemo<Shared | null>(() => {

@@ -73,7 +73,8 @@ export function Request({ a, team = [], on = true, turn, bill = false }: { a: As
   const act = (name: "ask.coming" | "ask.answer" | "ask.pass" | "ask.close", input: object = {}) => run(async () => { if (await app.do(name, { id: a.id, ...input })) { setWay(""); setSay(""); setMore(false); } });
   const top = <><Face name={a.by} /><span><b>{a.title}</b><span>{a.urgent && <em>Urgent. </em>}{a.kind === "help" ? a.byJob : called(a.by) === "The" ? a.by : called(a.by)}, {ago(a.made, now)}</span></span></>;
   const mine = a.status === "coming" && a.taken === me.name, write = <button type="button" className="btn ghost" onClick={() => setWay("answer")}>Answer</button>, seen = <button className="btn" disabled={busy} onClick={() => act("ask.close")}>Seen</button>;
-  const link: [string, Panel] | null = a.appt ? [a.patientName ? `Open the visit of ${a.patientName}` : "Open the visit", { kind: "visit", id: a.appt }] : a.invoice && a.kind !== "refund" ? [`Open bill ${a.invoice}`, { kind: "bill", id: a.invoice }] : a.patient && can("patients") ? [`Open ${a.patientName}`, { kind: "person", id: a.patient }] : a.item ? [`Open ${a.itemName}`, { kind: "item", id: a.item }] : null;
+  const day = /(\d\d)-(\d\d)-(\d{4})$/.exec(a.title);
+  const link: [string, Panel] | null = a.appt ? [a.patientName ? `Open the visit of ${a.patientName}` : "Open the visit", { kind: "visit", id: a.appt }] : a.invoice && a.kind !== "refund" ? [`Open bill ${a.invoice}`, { kind: "bill", id: a.invoice }] : a.patient && can("patients") ? [`Open ${a.patientName}`, { kind: "person", id: a.patient }] : a.item ? [`Open ${a.itemName}`, { kind: "item", id: a.item }] : a.kind === "cash" && day ? ["Open the closing", { kind: "closeday", date: `${day[3]}-${day[2]}-${day[1]}` }] : null;
   return <li className="request">
     {turn ? <button className="top" aria-expanded={on} onClick={turn}>{top}</button> : <div className="top">{top}</div>}
     {a.say && <p>{a.say}</p>}

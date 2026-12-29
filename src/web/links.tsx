@@ -20,7 +20,7 @@ export function Links({ from }: { from: Extract<Panel, { kind: "link" }> }) {
   const visits = open.data?.visits ?? [], bills = can("money") && p ? p.bills.filter((b) => !b.cancelled).slice(0, 3) : [], rx = can("rx") && p ? p.story.filter((m) => m.kind === "rx" && !m.title.includes("replaced")).slice(0, 2) : [], treat = [...new Map(visits.filter((v) => v.treatment).map((v) => [v.service, v])).values()];
   if (made) {
     const url = address(made.key), v = from.visit ? visits.find((x) => x.id === from.visit) : undefined, text = `Hello ${short}, this is ${me.settings.clinic}. ${v ? `Your visit is on ${weekday(v.date)}, ${dmy(v.date)}, ${clock(v.start)}. ` : ""}Here is your private page: ${url} It asks for a code that we tell you ourselves. It opens until ${dmy(made.ends)}.`;
-    const copy = () => void navigator.clipboard.writeText(url).then(() => setCopied("yes"), () => setCopied("no")), mobile = from.mobile || p?.mobile || "";
+    const copy = async () => { try { await navigator.clipboard.writeText(url); setCopied("yes"); } catch { setCopied("no"); } }, mobile = from.mobile || p?.mobile || "";
     return <><h2>{made.what} for {from.name}</h2>
       <div className="codebox"><span>Code</span><b>{made.code.slice(0, 3)} {made.code.slice(3)}</b></div>
       <p>Send the link. Tell {short} the code yourself, here or on the phone. Never write both in one message.</p>
