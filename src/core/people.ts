@@ -59,6 +59,9 @@ export const peopleGets = {
       ...v, story: m.sort((a, b) => b.date.localeCompare(a.date) || b.time - a.time), consents, photos, photoOk: consents.some((s) => s.kind === "photo" && !s.withdrawn),
       packs: c.me.role === "tenant" ? [] : await packs(c.db, p.id), member: mem ? { name: mem.name, to: mem.paid_to } : null,
       bills: mine, due: mine.reduce((t, b) => t + b.due, 0), advance: money ? await advance(c, p.id) : 0,
+      // What the doctors planned and nobody has booked yet, and the words that the check of sales and prescriptions knows.
+      plans: v.chart ? (await Promise.all((await c.db.all<{ id: number }>("select id from nexts where patient = ? and status = 'open' order by id desc", p.id)).map((n) => slip(c.db, n.id)))).filter((n) => n !== null) : [],
+      ...(v.writes ? { allergens: [...new Set((await items(c, "active = 1")).flatMap((x) => x.contains))].sort() } : {}),
       calls: await c.db.all<{ id: number; why: string; date: string }>(`select f.id, f.why, f.date from follows f where f.patient = ? and f.done is null and ${callSql(c)} and ${ONE_DUE} order by f.date`, p.id),
       log: can(c, "owner") ? await c.db.all<{ id: number; at: string; who: string; what: string }>("select a.id, a.at, coalesce(u.name, 'Outside the clinic') as who, a.what from audit a left join users u on u.id = a.who where a.patient = ? order by a.id desc limit 12", p.id) : [],
     };

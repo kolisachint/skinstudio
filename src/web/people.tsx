@@ -1,9 +1,10 @@
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import type { RxLine } from "../core/people";
-import { addDays, clock, daysFrom, digits, dmy, inr, plural } from "../core/kit";
+import { addDays, clock, daysFrom, digits, dmy, inr, plural, weekday } from "../core/kit";
 import { type Panel, save, useApp, useGet, useNow, useOnce, useSend } from "./client";
 import { Allergy, Area, Because, Chips, Choose, Empty, Face, Field, Form, More, Open, same, springy, Tick, Wait, whole } from "./bits";
+import { Need, openOn, planned, type Step, Steps, useHere } from "./care";
 import { Icon } from "./icons";
 import { printPage } from "./print";
 
@@ -35,11 +36,19 @@ export function Ring({ k, children }: { k: { name: string; total: number; used: 
   );
 }
 export function Person({ id }: { id: number }) {
-  const app = useApp(), { open, can } = app, q = useGet("patient", { id }), p = q.data, [more, setMore] = useState(false), intro = useOnce("story");
+  const app = useApp(), { open, can, me } = app, q = useGet("patient", { id }), p = q.data, { here, desk } = useHere(id), [more, setMore] = useState(false), intro = useOnce("story");
   useEffect(() => { void app.post("/api/do", { name: "patient.opened", input: { id } }); }, [id]);
   if (!p) return <Wait q={q}>{null}</Wait>;
   const bill = p.bills.find((b) => b.due > 0), story = more ? p.story : p.story.slice(0, 8), left = p.packs.filter((k) => !k.closed && k.used < k.total), offers = p.consents.find((s) => s.kind === "offers" && !s.withdrawn);
   const tap = (m: { kind: string; id: number | string }) => m.kind === "visit" ? { kind: "visit", id: Number(m.id) } as const : m.kind === "rx" ? { kind: "rxview", id: Number(m.id) } as const : (m.kind === "bill" || m.kind === "package") && can("money") ? { kind: "bill", id: String(m.id) } as const : null;
+  const on = p.active, money = can("money"), list: [unknown, Step][] = [
+    [here, { say: "Open today's visit", go: { kind: "visit", id: here?.id ?? 0 } }], [!here && desk && can("desk"), { say: "At the desk", go: { kind: "desk", appt: desk?.id ?? 0 } }],
+    [p.writes && on, { say: "Write a prescription", icon: "pen", go: { kind: "rx", patient: id } }], [money && bill, { say: `Take ${inr(bill?.due ?? 0)}`, go: { kind: "bill", id: bill?.id ?? "" } }], [can("book") && on, { say: "Book a visit", go: { kind: "book", who: id } }],
+    [me.role === "tenant" && on, { say: "Send to the clinic", go: { kind: "sendover", patient: id } }], [p.writes && on && !p.asked, { say: "Ask about allergies", go: { kind: "asked", patient: id } }],
+    [money && !p.tenant && on, { say: "New bill", go: { kind: "sell", who: id } }], [money && !p.tenant && on, { say: "Sell a package", go: { kind: "packsell", who: id } }], [can("edit"), { say: "Edit details", go: { kind: "edit", id } }], [can("leads") && p.mobile, { say: "Message", go: { kind: "message", patient: id, name: p.name, mobile: p.mobile ?? "" } }],
+    [can("edit") && on, { say: "Send a private link", go: { kind: "link", patient: id, name: p.name, mobile: p.mobile ?? "" } }], [can("follow"), { say: "Remind to call", icon: "calls", go: { kind: "call", patient: id } }],
+  ], steps = list.filter((x) => x[0]).map((x) => x[1]);
+  const facts = [p.chart && (p.asked ? `Asked on ${dmy(p.asked.at)}${p.asked.by ? ` by ${p.asked.by}` : ""}${p.allergies.length ? "" : ": no allergies"}.` : p.allergies.length ? "" : "Nobody has asked about allergies yet."), ...p.plans.map((n) => `Planned: ${planned(n)}.`)].filter((x): x is string => Boolean(x));
   return (
     <>
       <motion.div initial={{ scale: 0.4, rotate: -14 }} animate={{ scale: 1, rotate: 0 }}><Face name={p.name} big /></motion.div>
@@ -47,13 +56,10 @@ export function Person({ id }: { id: number }) {
       <p>{p.age !== null ? `${p.age} years, ` : ""}{p.no}{p.mobile ? `, ${p.mobile}` : ""}{p.concern && <><br />{p.concern}</>}{p.guardian && <><br />Guardian: {p.guardian}</>}{p.tenant && can("money") && <><br />Patient of {p.tenant}</>}{p.member && <><br />Member, {p.member.name}, paid until {dmy(p.member.to)}</>}</p>
       {!p.active && <p className="warn">This file is closed. The person is hidden from daily lists.</p>}
       <Allergy of={p.allergies} />
+      {facts.length > 0 && <ul className="brief" data-part="What to know">{facts.map((f) => <li key={f}>{f}</li>)}</ul>}
       <div className="stack">
-        {p.writes && p.active && <Open to={{ kind: "rx", patient: id }} icon="pen" quiet={false}>Write a prescription</Open>}
-        <div className="two">{can("book") && p.active && <Open to={{ kind: "book", who: id }}>Book a visit</Open>}{can("money") && bill && <Open to={{ kind: "bill", id: bill.id }}>Take {inr(bill.due)}</Open>}</div>
-        <More say="More for this patient">{can("money") && !p.tenant && p.active && <div className="two"><Open to={{ kind: "sell", who: id }}>New bill</Open><Open to={{ kind: "packsell", who: id }}>Sell a package</Open></div>}
-        {can("edit") && <div className="two"><Open to={{ kind: "edit", id }}>Edit details</Open>{can("leads") && p.mobile && <Open to={{ kind: "message", patient: id, name: p.name, mobile: p.mobile }}>Message</Open>}</div>}
-        {can("edit") && p.active && <Open to={{ kind: "link", patient: id, name: p.name, mobile: p.mobile ?? "" }}>Send a private link</Open>}
-        {can("follow") && <Open to={{ kind: "call", patient: id }} icon="calls">Remind to call</Open>}</More>
+        <Steps main={steps[0] ?? null} side={steps.slice(1)} say="More for this patient" />
+        <button className="link" onClick={() => open({ kind: "ask", what: "help", patient: id, about: p.name })}>Ask a colleague</button>
       </div>
       {p.due > 0 && <p className="due">{inr(p.due)} due in all</p>}
       {p.advance > 0 && <button className="row" onClick={() => open({ kind: "advance", patient: id })}><span><b>{inr(p.advance)} paid in advance</b><span>Use it on the next bill</span></span></button>}
@@ -62,7 +68,8 @@ export function Person({ id }: { id: number }) {
       {(p.chart || can("patients")) && <details className="fold"><summary>Consents</summary><div className="stack">
         {p.consents.map((s) => <div className="row" key={s.id}><span><b>{s.title}</b><span>{s.withdrawn ? `Withdrawn ${dmy(s.withdrawn)}` : `Signed by ${s.signer}, ${dmy(s.at)}${s.version ? `, text version ${s.version}` : ""}`}</span></span>{!s.withdrawn && (s.kind === "offers" || p.writes) && <button className="btn small ghost" onClick={() => void app.do("consent.withdraw", { id: s.id })}>Withdraw</button>}</div>)}
         <div className="chips">{!offers && <button onClick={() => open({ kind: "consent", patient: id, what: "offers", back: { kind: "person", id } })}>Offers by message</button>}{p.writes && (["photo", "marketing"] as const).filter((k) => !p.consents.some((s) => s.kind === k && !s.withdrawn)).map((k) => <button key={k} onClick={() => open({ kind: "consent", patient: id, what: k, back: { kind: "person", id } })}>{k === "photo" ? "Photos for care" : "Photos in promotion"}</button>)}</div></div></details>}
-      <ol className="story" data-part="Story">{intro && <motion.i className="vine" initial={{ scaleY: 0 }} animate={{ scaleY: 1 }} transition={{ duration: 0.8, ease: "easeOut" }} />}{!intro && <i className="vine" />}
+      {p.calls.length > 0 && <details className="fold"><summary>{plural(p.calls.length, "call")} to make</summary><ul className="log">{p.calls.map((x) => <li key={x.id}><b>{dmy(x.date)}</b> {x.why}</li>)}</ul></details>}
+      <ol className="story" data-part="Story" aria-label="What happened so far">{intro && <motion.i className="vine" initial={{ scaleY: 0 }} animate={{ scaleY: 1 }} transition={{ duration: 0.8, ease: "easeOut" }} />}{!intro && <i className="vine" />}
         {story.map((m, i) => { const to = tap(m), inner = <><time>{dmy(m.date)}{m.kind === "visit" ? `, ${clock(m.time)}` : ""}</time><b>{m.title}</b><span>{m.detail}</span></>; return <motion.li key={m.key} className={m.kind} initial={intro ? { opacity: 0, x: 24 } : false} animate={{ opacity: 1, x: 0 }} transition={{ ...springy, delay: intro ? Math.min(i * 0.05, 0.4) : 0 }}>{to ? <button onClick={() => open(to)}>{inner}</button> : inner}</motion.li>; })}
         {p.story.length === 0 && <li>Nothing yet. This is a new patient.</li>}</ol>
       {p.story.length > 8 && !more && <button className="btn ghost" onClick={() => setMore(true)}>Show all {p.story.length}</button>}
@@ -82,25 +89,27 @@ export function PatientForm({ id, name, lead, done }: { id?: number; name?: stri
   const [f, setF] = useState<Record<string, string>>({ name: lead?.name ?? name ?? "", mobile: lead?.mobile ?? "", source: lead?.source ?? "Walk-in" }), [notice, setNotice] = useState(false), [agreed, setAgreed] = useState(false), [ready, setReady] = useState(!id);
   useEffect(() => { if (id && old && !ready) { setF({ name: old.name, mobile: old.mobile ?? "", alt: old.alt ?? "", dob: old.dob ?? "", age: old.dob ? "" : String(old.age ?? ""), gender: old.gender, address: old.address ?? "", job: old.job ?? "", employer: old.employer ?? "", source: old.source ?? "", referrer: old.referrer ?? "", guardian: old.guardian ?? "", allergies: old.allergies.join(", "), history: old.history ?? "", concern: old.concern ?? "" }); setAgreed(Boolean(old.guardianOk)); setReady(true); } }, [old, id, ready]);
   const s = (k: string) => (v: string) => setF((o) => ({ ...o, [k]: v })), v = (k: string) => f[k] ?? "", num = digits(v("mobile")), twin = useGet(num.length === 10 && ready ? "patients" : null, { q: num, limit: 3 }).data?.list.filter((p) => p.id !== id && digits(p.mobile) === num) ?? [];
-  const now = useNow().date, age = v("dob") ? Math.floor(daysFrom(v("dob"), now) / 365.25) : whole(v("age")), minor = age !== null && age < 18, chart = id ? Boolean(old?.writes) : can("clinical"), tenants = me.doctors.filter((d) => d.tenant), [tenant, setTenant] = useState("");
+  const now = useNow().date, age = v("dob") ? Math.floor(daysFrom(v("dob"), now) / 365.25) : whole(v("age")), minor = age !== null && age < 18, chart = id ? Boolean(old?.writes) : can("clinical"), tenants = me.doctors.filter((d) => d.tenant), [tenant, setTenant] = useState(""), [tries, setTries] = useState(0);
   if (!ready) return <Empty>One moment…</Empty>;
-  const send = () => run(async () => {
+  // The first thing that is missing, in the server's words, beside its field.
+  const [at, bad] = (!lead && v("name").trim().length < 3 ? ["name", "Type the full name."] : !lead && num.length !== 10 ? ["mobile", "A mobile number has 10 digits."] : age === null || age < 0 || age > 120 ? ["age", "Type the age in years, or the date of birth."] : !v("gender") ? ["gender", "Choose a gender."] : minor && v("guardian").trim().length < 3 ? ["guardian", "Under 18: type the guardian's name."] : minor && !agreed ? ["agreed", "Under 18: the guardian must agree first."] : !id && !notice ? ["notice", "Give the privacy notice first."] : ["", ""]) as [string, string], need = (k: string) => (at === k ? bad : "");
+  const send = () => { setTries(tries + 1); if (!bad) return run(async () => {
     const input = { ...f, age: v("dob") ? null : whole(v("age")), agreed, notice, allergies: v("allergies").split(",").map((x) => x.trim()).filter(Boolean), ...(tenant ? { tenant: Number(tenant) } : {}) };
     const r = id ? await app.do("patient.edit", { ...input, id }) : lead ? await app.do("lead.convert", { ...input, id: lead.id }) : await app.do("patient.add", input);
     if (r) done(id ?? ("id" in r ? Number(r.id) : 0));
-  });
+  }); };
   return (
     <Form title={id ? "Edit details" : lead ? `${lead.name} becomes a patient` : "New patient"} busy={busy} go={id ? "Save" : "Add patient"} send={send}>
-      {!lead && <><Field label="Full name" value={v("name")} set={s("name")} /><Field label="Mobile, 10 digits" inputMode="tel" value={v("mobile")} set={s("mobile")} /></>}
+      {!lead && <><Need n={tries} bad={need("name")}><Field label="Full name" value={v("name")} set={s("name")} /></Need><Need n={tries} bad={need("mobile")}><Field label="Mobile, 10 digits" inputMode="tel" value={v("mobile")} set={s("mobile")} /></Need></>}
       {twin.length > 0 && <p className="hush">{twin.map((t) => t.name).join(" and ")} {twin.length === 1 ? "uses" : "use"} this number too. That is fine for a family member.</p>}
-      <div className="pair"><Field label="Age in years" inputMode="numeric" value={v("age")} set={(x) => setF((o) => ({ ...o, age: x, dob: "" }))} /><Field label="or date of birth" type="date" value={v("dob")} set={(x) => setF((o) => ({ ...o, dob: x, age: "" }))} /></div>
-      <Chips from={GENDER} value={v("gender")} set={s("gender")} label="Gender" />
-      {minor && <><Field label="Guardian's name" value={v("guardian")} set={s("guardian")} /><Tick on={agreed} set={setAgreed}>The guardian agrees</Tick></>}
+      <Need n={tries} bad={need("age")}><div className="pair"><Field label="Age in years" inputMode="numeric" value={v("age")} set={(x) => setF((o) => ({ ...o, age: x, dob: "" }))} /><Field label="or date of birth" type="date" value={v("dob")} set={(x) => setF((o) => ({ ...o, dob: x, age: "" }))} /></div></Need>
+      <Need n={tries} bad={need("gender")}><Chips from={GENDER} value={v("gender")} set={s("gender")} label="Gender" /></Need>
+      {minor && <><Need n={tries} bad={need("guardian")}><Field label="Guardian's name" value={v("guardian")} set={s("guardian")} /></Need><Need n={tries} bad={need("agreed")}><Tick on={agreed} set={setAgreed}>The guardian agrees</Tick></Need></>}
       {chart && <><Field label="Allergies, with commas between" value={v("allergies")} set={s("allergies")} placeholder="For example Latex, Fragrance" /><Field label="Main concern" value={v("concern")} set={s("concern")} /></>}
       {!lead && <Choose label="How they heard of you" value={v("source")} set={s("source")} from={same(me.settings.sources)} />}
       {tenants.length > 0 && !id && !lead && can("money") && <Choose label="Patient of" value={tenant} set={setTenant} none={me.settings.clinic} from={tenants.map((d) => [String(d.id), d.short])} />}
       <details className="fold"><summary>More details</summary><div className="form"><Field label="Other mobile" inputMode="tel" value={v("alt")} set={s("alt")} /><Field label="Address" value={v("address")} set={s("address")} /><div className="pair"><Field label="Occupation" value={v("job")} set={s("job")} /><Field label="Employer" value={v("employer")} set={s("employer")} /></div><Field label="Referred by" value={v("referrer")} set={s("referrer")} />{chart && <Area label="Medical history" rows={3} value={v("history")} set={s("history")} />}</div></details>
-      {!id && <Tick on={notice} set={setNotice}>Privacy notice given. <button type="button" className="link" onClick={() => app.open({ kind: "notice" })}>Read it</button></Tick>}
+      {!id && <Need n={tries} bad={need("notice")}><Tick on={notice} set={setNotice}>Privacy notice given. <button type="button" className="link" onClick={() => app.open({ kind: "notice" })}>Read it</button></Tick></Need>}
     </Form>
   );
 }
@@ -108,7 +117,7 @@ export function PatientForm({ id, name, lead, done }: { id?: number; name?: stri
 // ---------- prescriptions ----------
 const BLANK: RxLine = { type: "product", item: null, name: "", potency: "", form: "", dose: "", often: "", days: "" };
 export function Rx({ patient, fix }: { patient: number; fix?: number | undefined }) {
-  const app = useApp(), now = useNow().date, q = useGet("rxStart", { patient }), old = useGet(fix ? "rx" : null, { id: fix }).data, d = q.data, [lines, setLines] = useState<RxLine[]>([]), [f, setF] = useState({ complaint: "", diagnosis: "", notes: "", advice: "" }), [follow, setFollow] = useState(addDays(now, 14)), [ok, setOk] = useState(false), [name, setName] = useState<string | null>(null), [edit, setEdit] = useState<number | null>(null), [busy, run] = useSend(), took = useRef(false);
+  const app = useApp(), now = useNow().date, q = useGet("rxStart", { patient }), old = useGet(fix ? "rx" : null, { id: fix }).data, d = q.data, [lines, setLines] = useState<RxLine[]>([]), [f, setF] = useState({ complaint: "", diagnosis: "", notes: "", advice: "" }), [follow, setFollow] = useState(addDays(now, 14)), [ok, setOk] = useState(false), [name, setName] = useState<string | null>(null), [edit, setEdit] = useState<number | null>(null), [busy, run] = useSend(), took = useRef(false), [tries, setTries] = useState(0), short = lines.findIndex((l) => l.name.trim().length < 2 || !l.dose.trim());
   useEffect(() => { if (old && !took.current) { took.current = true; setLines(old.lines); setF({ complaint: old.complaint, diagnosis: old.diagnosis, notes: old.notes, advice: old.advice }); if (old.follow && old.follow > now) setFollow(old.follow); } }, [old, now]);
   if (!d) return <Wait q={q}>{null}</Wait>;
   const warn = lines.flatMap((l) => (d.items.find((i) => i.id === l.item)?.warn ?? []).map((x) => `${l.name} contains ${x.toLowerCase()}. ${d.name} is allergic to it.`)), set = (n: number, over: Partial<RxLine>) => setLines((o) => o.map((l, k) => (k === n ? { ...l, ...over } : l)));
@@ -120,55 +129,80 @@ export function Rx({ patient, fix }: { patient: number; fix?: number | undefined
       {lines.length === 0 && (d.last || d.templates.length > 0) && <div className="chips">{d.last && <button onClick={() => d.last && copy(d.last)}>Repeat the last one</button>}{d.templates.map((t) => <button key={t.id} onClick={() => copy(t)}>{t.name}</button>)}</div>}
       <div data-part="Lines" className={`paper ${warn.length && !ok ? "alarm" : ""}`}><AnimatePresence initial={false}>{lines.map((l, n) => <motion.div layout key={`${l.item ?? "x"}${n}`} className="line">
         <button className="say" onClick={() => setEdit(edit === n ? null : n)} aria-expanded={edit === n}><b>{l.name || "New line"}{l.potency && !l.name.includes(l.potency) ? ` ${l.potency}` : ""}</b><span>{[l.dose, l.often, l.days].filter(Boolean).join(", ") || "Write how to use it"}</span></button><button className="out" onClick={() => { setLines((o) => o.filter((_, k) => k !== n)); setEdit(null); setOk(false); }} aria-label={`Remove ${l.name}`}><Icon n="close" size={18} /></button>
-        {edit === n && <div className="form">{l.item === null && <Field label="Name" value={l.name} set={(v) => set(n, { name: v })} />}{l.type === "homeo" && <div className="pair"><Field label="Potency" value={l.potency} set={(v) => set(n, { potency: v })} /><Field label="Form" value={l.form} set={(v) => set(n, { form: v })} /></div>}<Field label={l.type === "homeo" ? "Dose" : "How to use it"} value={l.dose} set={(v) => set(n, { dose: v })} /><div className="pair"><Field label="How often" value={l.often} set={(v) => set(n, { often: v })} /><Field label="For how long" value={l.days} set={(v) => set(n, { days: v })} /></div></div>}</motion.div>)}</AnimatePresence>{lines.length === 0 && <p>Tap a medicine or product below. It drops in here.</p>}</div>
+        {edit === n && <div className="form">{l.item === null && <Need n={tries} bad={l.name.trim().length < 2 ? "Write the name of this medicine or product." : ""}><Field label="Name" value={l.name} set={(v) => set(n, { name: v })} /></Need>}{l.type === "homeo" && <div className="pair"><Field label="Potency" value={l.potency} set={(v) => set(n, { potency: v })} /><Field label="Form" value={l.form} set={(v) => set(n, { form: v })} /></div>}<Need n={l.name.trim().length < 2 ? 0 : tries} bad={l.dose.trim() ? "" : "Write how to use it."}><Field label={l.type === "homeo" ? "Dose" : "How to use it"} value={l.dose} set={(v) => set(n, { dose: v })} /></Need><div className="pair"><Field label="How often" value={l.often} set={(v) => set(n, { often: v })} /><Field label="For how long" value={l.days} set={(v) => set(n, { days: v })} /></div></div>}</motion.div>)}</AnimatePresence>{lines.length === 0 && <p>Tap a medicine or product below. It drops in here.</p>}</div>
       {warn.length > 0 && <motion.div className="warn" role="alert" initial={{ x: 0 }} animate={{ x: [0, -10, 10, -6, 0] }}>{warn.map((w) => <p key={w}>{w}</p>)}<Tick on={ok} set={setOk}>I have checked this with the patient</Tick></motion.div>}
       {([["Medicine", "Homeopathy"], ["Retail", "Creams and products"]] as const).filter(([k]) => d.items.some((i) => i.kind === k)).map(([k, title]) => <div key={k}><h3>{title}</h3><div className="chips">{d.items.filter((i) => i.kind === k && !lines.some((l) => l.item === i.id)).map((i) => <button key={i.id} onClick={() => add(i)}>{i.name}</button>)}</div></div>)}
       <div className="chips"><button onClick={() => { setLines((o) => [...o, { ...BLANK, type: "product" }]); setEdit(lines.length); }}>Something not in stock</button>{d.homeo && <button onClick={() => { setLines((o) => [...o, { ...BLANK, type: "homeo" }]); setEdit(lines.length); }}>Other homeopathic medicine</button>}</div>
       <Field label="Complaint" value={f.complaint} set={(v) => setF({ ...f, complaint: v })} /><Field label="Diagnosis" value={f.diagnosis} set={(v) => setF({ ...f, diagnosis: v })} />
       <Area label="Advice to the patient" value={f.advice} set={(v) => setF({ ...f, advice: v })} /><Area label="Notes for the record, not printed" value={f.notes} set={(v) => setF({ ...f, notes: v })} />
       <h3>{follow ? `See again on ${dmy(follow)}` : "No follow-up"}</h3><Chips from={[[7, "1 week"], [14, "2 weeks"], [28, "4 weeks"], [0, "None"]] as const} value={follow ? daysFrom(now, follow) : 0} set={(n) => setFollow(n ? addDays(now, n) : "")} label="Follow-up" />
-      <button className="btn" disabled={!lines.length || (warn.length > 0 && !ok) || !d.ready || busy} onClick={() => run(async () => { const r = await app.do("rx.make", { patient, lines, ...f, follow, checked: ok, ...(fix ? { fix } : {}) }); if (r) app.open({ kind: "rxview", id: r.id }); })}><Icon n="lock" size={20} />Finalise and lock</button>
+      {(follow || (fix && app.me.role !== "tenant")) && <Empty>{[follow && "Reception books it.", fix && app.me.role !== "tenant" && `Reception calls ${d.name} today about the new version.`].filter(Boolean).join(" ")}</Empty>}
+      <button className="btn" disabled={!lines.length || (warn.length > 0 && !ok) || !d.ready || busy} onClick={() => { if (short >= 0) { setEdit(short); setTries(tries + 1); return; } void run(async () => { const r = await app.do("rx.make", { patient, lines, ...f, follow, checked: ok, ...(fix ? { fix } : {}) }); if (r) app.open({ kind: "rxview", id: r.id }); }); }}><Icon n="lock" size={20} />Finalise and lock</button>
       {name === null ? <button className="link" disabled={!lines.length} onClick={() => setName("")}>Keep as a template</button> : <form className="pair" onSubmit={(e) => { e.preventDefault(); void app.do("template.save", { name, lines, advice: f.advice }).then((r) => r && setName(null)); }}><Field label="Template name" value={name} set={setName} autoFocus /><button className="btn ghost">Save template</button></form>}
       <p className="hush">Signed by {d.signed}.{d.homeo ? "" : " Homeopathic medicines need a registered homeopath."}</p>
     </LayoutGroup>
   );
 }
+interface Sheet { id: number; clinic: { name: string; address: string; phone: string }; signed: string; name: string; no: string; age: number | null; gender: string; date: string; lines: Omit<RxLine, "item">[]; advice: string; follow: string | null; version: number; diagnosis?: string; allergies?: string[]; replaced?: number | null }
+const paper = (x: Sheet) => <div className="rxprint"><header><h1 role="presentation">{x.clinic.name}</h1><p>{[x.clinic.address, x.clinic.phone].filter(Boolean).join(", ")}</p></header><p><b>{x.signed}</b></p><hr /><p><b>{x.name}</b>, {x.no}{x.age !== null ? `, ${x.age} years` : ""}, {x.gender === "F" ? "female" : x.gender === "M" ? "male" : "other"}<br />Date: {dmy(x.date)}{x.allergies?.length ? <><br /><b>Allergic to {x.allergies.join(", ").toLowerCase()}</b></> : null}</p>{x.diagnosis && <p>Diagnosis: {x.diagnosis}</p>}<ol>{x.lines.map((l, i) => <li key={i}><b>{l.name}{l.potency && !l.name.includes(l.potency) ? ` ${l.potency}` : ""}</b>{l.form && ` (${l.form.toLowerCase()})`}<br />{[l.dose, l.often, l.days].filter(Boolean).join(", ")}</li>)}</ol>{x.advice && <p><b>Advice</b><br />{x.advice}</p>}{x.follow && <p>Next visit: {dmy(x.follow)}</p>}<p className="sign">Signature</p><footer>Prescription {x.id}{x.version > 1 ? `, version ${x.version}` : ""}{x.replaced ? ". Replaced by a newer version" : ""}</footer></div>;
+/** Reception prints the same prescription without the diagnosis, the notes and the allergies: the server sends it only that. */
 export function RxView({ id }: { id: number }) {
-  const { open } = useApp(), q = useGet("rx", { id }), x = q.data;
+  const { can } = useApp();
+  return can("rx") ? <RxFull id={id} /> : can("desk") ? <RxDesk id={id} /> : <><h2>Prescription</h2><Empty>Only a doctor can open this.</Empty></>;
+}
+function RxDesk({ id }: { id: number }) {
+  const { open } = useApp(), q = useGet("desk.rx", { id }), x = q.data;
+  if (!x) return <><h2>Prescription</h2><Wait q={q}>{null}</Wait></>;
+  return <><h2>Prescription</h2><div className="paper wide">{paper(x)}</div><Steps main={{ say: "Print A5", icon: "print", go: () => printPage(paper(x), "A5") }} side={[{ say: "Print A4", go: () => printPage(paper(x), "A4") }]} say="More" /><button className="link" onClick={() => open(null)}>Close</button></>;
+}
+function RxFull({ id }: { id: number }) {
+  const { open, me } = useApp(), now = useNow().date, q = useGet("rx", { id }), x = q.data, { here } = useHere(x?.patient ?? 0);
   if (!x) return <Wait q={q}>{null}</Wait>;
-  const paper = <div className="rxprint"><header><h1>{x.clinic.name}</h1><p>{[x.clinic.address, x.clinic.phone].filter(Boolean).join(", ")}</p></header><p><b>{x.signed}</b></p><hr /><p><b>{x.name}</b>, {x.no}{x.age !== null ? `, ${x.age} years` : ""}, {x.gender === "F" ? "female" : x.gender === "M" ? "male" : "other"}<br />Date: {dmy(x.at)}{x.allergies.length ? <><br /><b>Allergic to {x.allergies.join(", ").toLowerCase()}</b></> : null}</p>{x.diagnosis && <p>Diagnosis: {x.diagnosis}</p>}<ol>{x.lines.map((l, i) => <li key={i}><b>{l.name}{l.potency && !l.name.includes(l.potency) ? ` ${l.potency}` : ""}</b>{l.form && ` (${l.form.toLowerCase()})`}<br />{[l.dose, l.often, l.days].filter(Boolean).join(", ")}</li>)}</ol>{x.advice && <p><b>Advice</b><br />{x.advice}</p>}{x.follow && <p>Next visit: {dmy(x.follow)}</p>}<p className="sign">Signature</p><footer>Prescription {x.id}{x.version > 1 ? `, version ${x.version}` : ""}{x.replaced ? ". Replaced by a newer version" : ""}</footer></div>;
-  return <><h2>Prescription</h2><div className="paper wide">{paper}</div>{x.replaced && <p className="warn">A newer version replaced this one.</p>}{x.notes && <p className="hush">Not printed: {x.notes}</p>}{x.checked && <p className="hush">Checked with the patient: {x.checked}</p>}
-    <div className="two"><button className="btn" onClick={() => printPage(paper, "A5")}><Icon n="print" size={20} />Print A5</button><button className="btn ghost" onClick={() => printPage(paper, "A4")}>Print A4</button></div>
-    {x.mine && <Open to={{ kind: "rx", patient: x.patient, fix: id }} icon="pen">Correct it as a new version</Open>}<button className="link" onClick={() => open({ kind: "person", id: x.patient })}>Open patient</button></>;
+  const back = here?.mine ? here : null, sheet = paper({ ...x, date: x.at }), print = (size: "A5" | "A4", icon?: "print") => ({ say: `Print ${size}`, go: () => printPage(sheet, size), ...(icon ? { icon } : {}) }), fresh = x.mine && x.at.slice(0, 10) === now, desk = [fresh && x.follow && "Reception books the next visit.", fresh && x.version > 1 && me.role !== "tenant" && `Reception calls ${x.name} today about the new version.`].filter(Boolean).join(" ");
+  return <><h2>Prescription</h2>{desk && <p role="status">{desk}</p>}<div className="paper wide">{sheet}</div>{x.replaced && <p className="warn">A newer version replaced this one.</p>}{x.notes && <p className="hush">Not printed: {x.notes}</p>}{x.checked && <p className="hush">Checked with the patient: {x.checked}</p>}
+    <div className="stack"><Steps main={back ? { say: "Back to the visit", go: { kind: "visit", id: back.id } } : print("A5", "print")} side={back ? [print("A5"), print("A4")] : [print("A4")]} say="More" />
+      {x.mine && <Open to={{ kind: "rx", patient: x.patient, fix: id }} icon="pen">Correct it as a new version</Open>}<button className="link" onClick={() => open({ kind: "person", id: x.patient })}>Open patient</button></div></>;
 }
 
 // ---------- the visit's own forms ----------
 type Rec = Record<"area" | "energy" | "pulse" | "passes" | "shots" | "skin" | "adverse" | "note" | "next" | "operator", string>;
 const SKINS = ["No reaction", "Mild redness", "Other reaction"] as const;
-/** Staff log the session. The doctor sees the same form, checks it and finishes. */
+/** Staff log the session. The doctor sees the same form, checks it and finishes. The body area, the machine and the skin come first, the rest stands behind one tap. */
 export function Session({ id, finish }: { id: number; finish: boolean }) {
-  const app = useApp(), q = useGet("visit", { id }), a = q.data, [r, setR] = useState<Rec | null>(null), [asked, setAsked] = useState(false), [item, setItem] = useState(""), [busy, run] = useSend(), shelf = useGet(!finish && app.can("session") ? "stock" : null).data?.filter((i) => i.kind === "Consumable") ?? [];
-  useEffect(() => { if (a && !r) { const o = a.record as Record<string, string | number | null> | null, g = (k: string) => String(o?.[k] ?? ""), l = a.last as Record<string, string> | null; setR({ area: g("area"), energy: g("energy"), pulse: g("pulse"), passes: g("passes"), shots: g("shots"), skin: g("skin"), adverse: g("adverse"), note: g("note"), next: g("next"), operator: g("operator") || String(app.me.id) }); void l; } }, [a, r, app.me.id]);
+  const app = useApp(), { me } = app, now = useNow().date, q = useGet("visit", { id }), a = q.data, [r, setR] = useState<Rec | null>(null), [tries, setTries] = useState(0), [item, setItem] = useState(""), [busy, run] = useSend(), shelf = useGet(!finish && app.can("session") ? "stock" : null).data?.filter((i) => i.kind === "Consumable") ?? [];
+  useEffect(() => { if (a && !r) { const o = a.record as Record<string, string | number | null> | null, g = (k: string) => String(o?.[k] ?? ""); setR({ area: g("area"), energy: g("energy"), pulse: g("pulse"), passes: g("passes"), shots: g("shots"), skin: g("skin"), adverse: g("adverse"), note: g("note"), next: g("next"), operator: g("operator") || String(me.id) }); } }, [a, r, me.id]);
   if (!a || !r) return <Wait q={q}>{null}</Wait>;
   if (a.status !== "inroom") return <><h2>{finish ? "Finish visit" : "Log session"}</h2><Empty>{a.status === "done" ? "This visit is finished." : "Start the visit first."}</Empty></>;
-  const s = (k: keyof Rec) => (v: string) => setR({ ...r, [k]: v }), last = a.last as Record<string, string> | null, treat = a.treatment, bad = treat && !r.area.trim() ? "Write the body area." : treat && !r.skin ? "Choose how the skin reacted." : treat && r.skin === "Other reaction" && r.adverse.trim().length < 3 ? "Write what happened and what you did." : "";
-  const input = { id, ...r, operator: treat ? Number(r.operator) : null, next: r.next || null };
+  const s = (k: keyof Rec) => (v: string) => setR({ ...r, [k]: v }), last = a.last as Record<string, string> | null, treat = a.treatment, bad = treat && !r.area.trim() ? "area" : treat && !r.skin ? "skin" : treat && r.skin === "Other reaction" && r.adverse.trim().length < 3 ? "adverse" : "";
+  const input = { id, ...r, operator: treat ? Number(r.operator) : null, next: r.next || null }, tenant = me.role === "tenant", call = openOn(addDays(now, 1), me.settings.closed);
+  // The doctor of the visit and the owner hear about a reaction, but nobody is told what they wrote themselves.
+  const told = a.doctor === me.id ? (me.role === "owner" ? "" : "The owner is told, and reception") : me.role === "owner" ? `${a.short} is told, and reception` : `${a.short} and the owner are told, and reception`, tells = tenant ? "" : `${told || "Reception"} calls ${call === addDays(now, 1) ? "tomorrow" : `on ${weekday(call)}`}.`;
+  const rest = [a.machine === null && r.energy && `energy ${r.energy}`, a.machine === null && r.pulse && `pulse ${r.pulse}`, r.passes && `passes ${r.passes}`, r.shots && `shots ${r.shots}`, a.record && `done by ${a.team.find((t) => String(t.id) === r.operator)?.name ?? ""}`, r.note && `note: ${r.note}`, !finish && r.next && `next session ${dmy(r.next)}`].filter(Boolean).join(", ");
+  const machine = <div className="pair"><Field label="Energy" value={r.energy} set={s("energy")} /><Field label="Pulse width" value={r.pulse} set={s("pulse")} /></div>;
   return (
-    <Form title={finish ? `Finish ${a.name}` : `Session of ${a.name}`} busy={busy} go={finish ? "Finish visit" : "Save session"} send={() => { setAsked(true); if (!bad) return run(async () => { if (finish ? await app.do("visit.finish", input) : await app.do("session.log", input)) app.close(); }); }}>
+    <Form title={finish ? `Finish ${a.name}` : `Session of ${a.name}`} busy={busy} go={finish ? "Finish visit" : "Save session"} send={() => { setTries(tries + 1); if (!bad) return run(async () => {
+      if (!finish) { if (await app.do("session.log", input)) app.open({ kind: "visit", id }); return; }
+      // After a consultation comes one last question: what is next? Unless the doctor has planned it already.
+      if (await app.do("visit.finish", input)) app.open(treat || a.plan ? null : { kind: "next", appt: id });
+    }); }}>
       <p className="hush">{a.what} with {a.short}</p><Allergy of={a.allergies} />
       {treat && <>
         {last && !r.energy && !r.area && <button type="button" className="btn ghost" onClick={() => setR({ ...r, area: last["area"] ?? "", energy: last["energy"] ?? "", pulse: last["pulse"] ?? "", passes: last["passes"] ?? "", shots: last["shots"] ?? "" })}>Same settings as {dmy(last["date"] ?? "")}</button>}
-        <Field label="Body area" value={r.area} set={s("area")} />
-        <div className="pair"><Field label="Energy" value={r.energy} set={s("energy")} /><Field label="Pulse width" value={r.pulse} set={s("pulse")} /></div><div className="pair"><Field label="Passes" value={r.passes} set={s("passes")} /><Field label="Shots" value={r.shots} set={s("shots")} /></div>
+        <Need n={tries} bad={bad === "area" ? "Write the body area." : ""}><Field label="Body area" value={r.area} set={s("area")} /></Need>
+        {a.machine !== null && machine}
+        <Need n={tries} bad={bad === "skin" ? "Choose how the skin reacted." : ""}><h3>How did the skin react?</h3><Chips from={same(SKINS)} value={r.skin as (typeof SKINS)[number]} set={s("skin")} label="Skin reaction" /></Need>
+        {r.skin === "Other reaction" && <Need n={tries} bad={bad === "adverse" ? "Write what happened and what you did." : ""}><Area label="What happened, and what did you do?" value={r.adverse} set={s("adverse")} hint={tells} /></Need>}</>}
+      {!treat && <Area label="Note for the record (optional)" value={r.note} set={s("note")} />}
+      {treat && finish && <Field label="Next session (optional)" type="date" value={r.next} set={s("next")} hint="Reception books it" />}
+      {treat && rest && <p>Also written: {rest}.</p>}
+      {treat && <details className="fold"><summary>More for the record</summary><div className="form">
+        {a.machine === null && machine}<div className="pair"><Field label="Passes" value={r.passes} set={s("passes")} /><Field label="Shots" value={r.shots} set={s("shots")} /></div>
         <Choose label="Done by" value={r.operator} set={s("operator")} from={a.team.map((t) => [String(t.id), t.name])} />
-        <h3>How did the skin react?</h3><Chips from={same(SKINS)} value={r.skin as (typeof SKINS)[number]} set={s("skin")} label="Skin reaction" />
-        {r.skin === "Other reaction" && <Area label="What happened, and what did you do?" value={r.adverse} set={s("adverse")} />}</>}
-      <Area label={treat ? "Note (optional)" : "Note for the record (optional)"} value={r.note} set={s("note")} />
-      {treat && <Field label="Next session (optional)" type="date" value={r.next} set={s("next")} />}
-      {!finish && shelf.length > 0 && <div className="pair"><Choose label="Used from stock" value={item} set={setItem} none="Choose an item" from={shelf.map((i) => [String(i.id), `${i.name}, ${i.usable} left`])} /><button type="button" className="btn ghost" disabled={!item || busy} onClick={() => run(async () => { if (await app.do("session.use", { id, item: Number(item), qty: 1 })) setItem(""); })}>Use 1</button></div>}
+        <Area label="Note" value={r.note} set={s("note")} />
+        {!finish && <Field label="Next session" type="date" value={r.next} set={s("next")} />}
+        {!finish && shelf.length > 0 && <div className="pair"><Choose label="Used from stock" value={item} set={setItem} none="Choose an item" from={shelf.map((i) => [String(i.id), `${i.name}, ${i.usable} left`])} /><button type="button" className="btn ghost" disabled={!item || busy} onClick={() => run(async () => { if (await app.do("session.use", { id, item: Number(item), qty: 1 })) setItem(""); })}>Use 1</button></div>}</div></details>}
       {a.used.length > 0 && <Empty>Used so far: {a.used.map((u) => `${u.qty} × ${u.name}`).join(", ")}</Empty>}
-      {asked && bad && <p className="warn" role="alert">{bad}</p>}
-      <p className="hush">{finish ? `${a.will}${a.uses.length ? ` Takes ${a.uses.map((u) => `${u.qty} × ${u.name}`).join(" and ")} from stock.` : ""}${a.mine ? "" : ` The record says ${app.me.name} wrote this for ${a.short}.`}` : `${a.short} checks this and finishes the visit.`}</p>
+      <p className="hush">{finish ? `${a.will}${a.uses.length ? ` Takes ${a.uses.map((u) => `${u.qty} × ${u.name}`).join(" and ")} from stock.` : ""}${a.mine ? "" : ` The record says ${me.name} wrote this for ${a.short}.`}` : `${a.short} checks this and finishes the visit.`}</p>
     </Form>
   );
 }
@@ -180,10 +214,10 @@ function Pad({ set }: { set: (path: string) => void }) {
   return <div className="pad"><svg ref={box} viewBox="0 0 400 160" role="img" aria-label="Sign here" onPointerDown={(e) => { on.current = true; e.currentTarget.setPointerCapture(e.pointerId); setD((o) => `${o}M${at(e)} `); }} onPointerMove={(e) => { if (on.current) setD((o) => `${o}L${at(e)} `); }} onPointerUp={() => { on.current = false; setD((o) => { set(o.trim()); return o; }); }}><path d="M24 128H376" className="rule" /><path d={d} /></svg><button type="button" className="link" onClick={() => { setD(""); set(""); }}>Clear</button></div>;
 }
 export function Consent({ from }: { from: Extract<Panel, { kind: "consent" }> }) {
-  const app = useApp(), q = useGet("consentText", { patient: from.patient, kind: from.what, ...(from.service ? { service: from.service } : {}) }), t = q.data, [who, setWho] = useState<string | null>(null), [sig, setSig] = useState(""), [busy, run] = useSend(), signer = who ?? t?.signer ?? "";
+  const app = useApp(), q = useGet("consentText", { patient: from.patient, kind: from.what, ...(from.service ? { service: from.service } : {}) }), t = q.data, [who, setWho] = useState<string | null>(null), [sig, setSig] = useState(""), [busy, run] = useSend(), signer = who ?? t?.signer ?? "", visit = from.what === "treatment" && from.back?.kind === "visit" ? from.back.id : null;
   if (!t) return <Wait q={q}>{null}</Wait>;
   return (
-    <Form title={`Consent: ${t.what}`} busy={busy} go="Save consent" off={sig.length < 20 || signer.trim().length < 3} send={() => run(async () => { if (await app.do("consent.sign", { patient: from.patient, kind: from.what, service: from.service ?? null, signer, signature: sig })) app.open(from.back ?? null); })}>
+    <Form title={`Consent: ${t.what}`} busy={busy} go="Save consent" extra={visit !== null && <button type="button" className="btn ghost" onClick={() => app.open({ kind: "refuse", appt: visit })}>They do not agree</button>} off={sig.length < 20 || signer.trim().length < 3} send={() => run(async () => { if (await app.do("consent.sign", { patient: from.patient, kind: from.what, service: from.service ?? null, signer, signature: sig })) app.open(from.back ?? null); })}>
       <p className="hush">{t.patient}. Text version {t.version}.</p><p className="text">{t.body}</p>
       <Field label={t.minor ? "The guardian signs. Name" : "Who signs"} value={signer} set={setWho} />
       <div><h3>Signature</h3><Pad set={setSig} /></div>

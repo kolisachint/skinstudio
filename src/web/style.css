@@ -163,3 +163,6 @@ a.btn,a.row{text-decoration:none;color:inherit}a.btn{color:var(--dk)}a.btn.ghost
 @media(min-width:1100px) and (max-width:1399px){.bar-top{column-gap:12px}.bar-top .days button{width:53px}.bar-top .seg button{padding:0 13px}}
 .bar-top .btn.ghost{background:var(--panel)}
 @media(max-width:759px){.bar-top>.btn{font-size:17px;padding-inline:12px;white-space:nowrap}.bar-top>.date,.bar-top>label{flex:1 1 44%}.bar-top>.btn.ghost .icon{display:none}}
+
+/* ---------- care: what to know about a visit or a patient, in a few short lines ---------- */
+.brief{display:grid;gap:4px}.brief li{position:relative;padding-left:20px;line-height:1.35}.brief li::before{content:"";position:absolute;left:2px;top:.45em;width:8px;height:8px;border-radius:50%;background:var(--sand)}.drawer h4{margin:0;font-size:17px;font-weight:600}.drawer h3:focus{outline:0}.drawer .two .btn{line-height:1.15}
