@@ -141,7 +141,7 @@ export async function cards(c: Ctx, where: string, ...p: (string | number)[]): P
       service: a.service, what: a.what, treatment: a.treatment === 1, date: a.date, start: a.start, mins: a.mins, status: a.status, walkin: a.walkin === 1, began: a.began, invoice: can(c, "money") ? a.invoice : null, due: can(c, "money") ? a.due : 0,
       mine: a.doctor === c.me.id, next: await next(c, a), logged: a.logged === 1,
       hold: other ? (other.room === a.room ? `${other.name} is in the ${a.roomName.toLowerCase()}` : `${a.short} is with ${other.name}`) : null,
-      why: a.refused === 1 && !await reads(c, a) ? "Did not agree to the treatment" : a.why, coming: a.coming, wants: a.wants, refused: a.refused === 1, away: a.away !== null, lateMins: soon ? Math.max(0, c.now.min - a.start) : 0, ready: a.status === "inroom" && a.treatment === 1 && a.logged === 1,
+      why: await reads(c, a) || a.why === "" ? a.why : a.refused === 1 ? "Did not agree to the treatment" : own ? "" : a.why, coming: a.coming, wants: a.wants, refused: a.refused === 1, away: a.away !== null, lateMins: soon ? Math.max(0, c.now.min - a.start) : 0, ready: a.status === "inroom" && a.treatment === 1 && a.logged === 1,
       expected: soon || (a.date === c.now.date && a.status === "arrived") ? expect(a, here, gone, late.get(a.doctor) ?? 0, c.now.min) : null, plan: a.planned !== null && sees ? await slip(c.db, a.planned) : null,
     };
   }));
