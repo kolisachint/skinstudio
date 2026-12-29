@@ -5,13 +5,14 @@
 | File | Status | Page |
 |---|---|---|
 | `skinstudio-v1.html` | Chosen, frozen. The app follows this. | https://claude.ai/artifact/PWG4RRHMksnCAJxyXenXPg |
+| `skinstudio-site-v1.html` | The public website, first version. Phone and desktop, light and dark on one sheet | https://claude.ai/artifact/9BcJ2LLeenZ9vxLbxcVGjX |
 | `skinstudio-animated-v2.html` | The same design before it was chosen. Kept as the page shows it. | Same page |
 | `skinstudio-simple-v2.html` | Not chosen | https://claude.ai/artifact/PcPx8Z4tUYrrD8qj7oxUbr |
 | `skinstudio-professional-v2.html` | Not chosen | https://claude.ai/artifact/JCLDUv3wPcfnEG8kRUjBUe |
 
 `bun run pages` builds the three `-v2` files from `prototypes/`. It never touches `skinstudio-v1.html`.
 
-The owner decides who can open the pages. Anyone with a link can open them now. They hold demo data only.
+The owner decides who can open the pages. Anyone with a link can open the first pages now. The website page is private to the owner. They hold demo data only.
 
 ## Ask for a change
 

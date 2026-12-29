@@ -92,6 +92,23 @@ The first two, reception, packages and offers are switches in More, Settings. Tr
 - Confirm with: Medical council
 - Read: [Summary of the October 2026 advertising guidelines](https://treatoapp.com/for-doctors/nmc-social-media-rules), [Homeopathy commission circular, 29-01-2026](https://nch.org.in/upload/NCH(BERH)%20Circular%2029.01.2026.pdf)
 
+**The public website.** The same rules cover websites. Read on 29-12-2026 as a published summary of the notice of 06-10-2026, not as legal advice. A lawyer should read the finished pages.
+
+| The rules say | On the website |
+|---|---|
+| A clinic may show plain facts: name, place, equipment, services and charges | Prices, rooms, machines and treatments are shown without praise |
+| A list of doctors with name, degree, registration and hours is information | The doctors page has exactly this. Drawings stand in for photos |
+| No reviews or patient stories, even with consent | There are none. The safety page says why |
+| No before-and-after pictures and no success rates of the clinic | Films show how a treatment works. Numbers come from published studies, name their source, and say that they are not the clinic's |
+| No offers, discounts, free sessions or prepaid deals | None. The website shows the price of one session only |
+| No promises, no "best" | A test in `test/site.test.ts` looks for such words |
+| Pictures made with AI must say so, and may not show patients or results | Every page says "Computer-made". No picture shows a person's skin before or after |
+| Doctors may not recommend a product | Products say what is in them, how to use them and who should be careful |
+
+Asking for a visit online is not named in the summary. The form books nothing and asks nothing about health.
+
+- Read: [Notice of 06-10-2026, as published by Medical Dialogues](https://medicaldialogues.in/pdf_upload/2026/10/07/nmc-guidelines-on-ethical-advertising-and-public-communication-478642.pdf)
+
 ### 8. Patient privacy (DPDP Act and Rules)
 
 - Status: Rules notified in November 2025. The main duties start on 13-05-2027. Until then the 2011 rules already treat medical records as sensitive.

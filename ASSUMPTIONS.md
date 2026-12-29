@@ -53,3 +53,13 @@ Where the spec left something open, this is what the app does.
 - Three doctors, four rooms, four machines, 25 patients and two weeks of visits, all invented. Mobile numbers start with 00000. Photos are drawings.
 - Prices, treatment lengths, doses, allergies, degrees and consent texts are examples, not advice.
 - The demo day is the latest Tuesday, when every doctor is in.
+
+## The website
+
+- It books nothing. Reception calls, answers questions and finds the time.
+- A request goes to reception's list. The same mobile number twice changes the first request while it is new.
+- A private link shows one thing and never the notes, the diagnosis, the mobile number or other visits. Only its print is stored, so nobody can read a link out of the database.
+- A patient can confirm a visit, ask for another time, or say that they have a question about a consent text. They sign in the clinic, not at home.
+- Reception can send links to visits, bills and consent texts. Prescriptions are sent by a doctor.
+- A tenant doctor's patients get links only from the tenant doctor.
+- The homeopathy page says that there is no good evidence that homeopathy works for any health condition. The clinic's doctor should read it.

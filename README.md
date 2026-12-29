@@ -1,8 +1,10 @@
 # The Skin Studio
 
-Clinic management for The Skin Studio, Pune: patients, diary, visits, prescriptions, packages, bills, stock, enquiries, reports and backup, for five roles. The screens follow the Animated design the owner chose, [`skinstudio-v1.html`](docs/design/prototype/skinstudio-v1.html).
+Two parts that share one server: the public website, where people learn about treatments and ask for a visit, and the clinic app behind it.
 
-All people, numbers and prices in the demo are invented. **Do not enter real patient data yet.** [KNOWN_GAPS.md](KNOWN_GAPS.md) lists what is needed first.
+The app is clinic management for The Skin Studio, Pune: patients, diary, visits, prescriptions, packages, bills, stock, enquiries, reports and backup, for five roles. The screens follow the Animated design the owner chose, [`skinstudio-v1.html`](docs/design/prototype/skinstudio-v1.html).
+
+All people, numbers, prices and pictures in the demo and on the website are invented. [docs/CLINIC_LIST.md](docs/CLINIC_LIST.md) lists what the clinic must send. **Do not enter real patient data yet.** [KNOWN_GAPS.md](KNOWN_GAPS.md) lists what is needed first.
 
 ## Start the demo
 
@@ -13,7 +15,7 @@ bun install
 bun run start
 ```
 
-Open http://localhost:4180. A tablet or phone on the same network can open the same address with the computer's name in place of `localhost`. What one person does shows on every other screen at once.
+Open http://localhost:4180 for the website and http://localhost:4180/app for the app. A tablet or phone on the same network can open the same address with the computer's name in place of `localhost`. What one person does shows on every other screen at once.
 
 The demo runs on the latest Tuesday, and its clock starts at 11:40 AM, so there is always a busy morning. It starts again by itself when that day ends. The owner can also start it again: tap your name, then "Start the demo again".
 
@@ -41,6 +43,53 @@ The server checks every read and every step. A screen that hides a button is nev
 6. **Owner, 1 minute.** Open Money, then a bill, and cancel it with a reason. Open More, then Record: the line is there, and nobody can remove it.
 7. **Owner, 1 minute.** Open More, then Reports, then Backup. Make a backup, change something, and restore.
 
+## The website
+
+`bun run site:dev` opens it at http://localhost:4190 and builds it again after every change, in about half a second.
+
+| To change | Edit |
+|---|---|
+| A price, a doctor, an address, opening hours, a product | `src/content`. The website and the app's demo both read it |
+| What a page says about a treatment | One entry in `src/content/treatments.ts`. The page, the card, the price list and the form follow |
+| A sample into the real thing | Take `sample(...)` away around the value. The mark on the page and the line in the clinic's list go away with it |
+| A page | One file in `src/site/pages`, and one line in the list in `src/site/shell.ts` |
+| A picture or a film | `media/blender` holds the scenes and `media/make.py` makes the small files. Or put a real photo through `media/make.py` |
+| Colours and type | `src/site/style.css` |
+
+The pages are plain HTML. Each needs one small script and works without it, apart from the request form and the private page. Films load only when somebody reaches them. The app's code never loads on a public page.
+
+| Command | Makes |
+|---|---|
+| `bun run site` | `dist/site`, for the clinic's own server. The server shows it at `/` and the app at `/app` |
+| `bun scripts/site.ts pages` | `dist/pages`, a prototype without a server, for example for GitHub Pages. Search engines are asked to stay out |
+| `bun scripts/site.ts one` | `dist/one`, the same as one page with its files beside it, for a private claude.ai page |
+| `bun scripts/site.ts design` | `dist/skinstudio-site.html`, the design on phone and desktop, light and dark |
+| `bun run site:list` | `docs/CLINIC_LIST.md` |
+
+### Speed
+
+Measured on 29-12-2026.
+
+| What | Result | How |
+|---|---|---|
+| First view of the home page on a phone | 75 KB: page 13, script 4, type 32, picture 26 | Sizes after Brotli |
+| First view of the other pages | 44 to 62 KB | The same |
+| First text, then the large picture | 0.41 s, then 0.45 s | A real browser at 390 pixels, a fast line, from a test address |
+| The same on a slow phone line | About 1 s | Calculated for 1.6 Mbit/s and 150 ms, not measured |
+| Movement of the page while it loads | 0.002 | Below 0.1 counts as good |
+| Build of all 20 pages | 0.2 to 0.35 s | `bun run site` |
+| The server as one file | 0.8 s | `bun run build` |
+
+The hero film starts after the page has loaded. `test/site.test.ts` fails when a page grows past 20 KB or its scripts past 12 KB.
+
+### Links from the website into the app
+
+| Who | Link | What happens |
+|---|---|---|
+| Anyone | `/book/` | The request lands on reception's list of enquiries, with the source Website |
+| Patient | `/my/#<key>` | One visit, bill, prescription or consent text, after a code of 6 digits. Reception makes it with "Send a private link". It closes after 7 days or 5 wrong codes |
+| Team | `/app#visit-12`, `#patient-3`, `#bill-INV-0201`, `#enquiry-7` | Opens that screen after signing in, if the person may see it |
+
 ## A real clinic
 
 ```
@@ -54,7 +103,8 @@ The first start prints a setup code. Open the address, enter the code and make t
 
 | Command | What it does |
 |---|---|
-| `bun run start` | Builds the screens and starts the demo |
+| `bun run start` | Builds the website and the screens, and starts the demo |
+| `bun run site:dev` | The website alone, built again after every change |
 | `bun run clinic` | The same with a real, empty clinic in `./data` |
 | `bun run test` | All automated tests, the seven checks from the spec among them |
 | `bun run check` | Types, and whether everything compiles ahead of time |
@@ -67,6 +117,9 @@ The first start prints a setup code. Open the address, enter the code and make t
 | `src/core` | The clinic's rules. [`schema.sql`](src/core/schema.sql) is the database, [`access.ts`](src/core/access.ts) says who may do what, [`seed.ts`](src/core/seed.ts) makes the demo |
 | `src/server` | Logins, sessions, live updates, backups. [`store.ts`](src/server/store.ts) is the only file that knows which database it is |
 | `src/web` | The screens |
+| `src/content` | Everything the clinic says about itself: treatments, doctors, products, prices, hours |
+| `src/site` | The website. [`shell.ts`](src/site/shell.ts) lists the pages, `client` holds its small scripts |
+| `media` | How the pictures and films were made |
 | `src/demo` | The same app inside one page |
 | `test` | Tests through a real server. [`checks.test.ts`](test/checks.test.ts) holds the seven checks |
 | `prototypes`, `docs/design/prototype` | The designs. [SYNC.md](docs/design/prototype/SYNC.md) keeps design and app in step |

@@ -14,8 +14,20 @@
 | Have someone outside the project test the security | Owner |
 | Sign a data agreement with the hosting company, and write down who does what after a data leak | Owner, lawyer |
 
+## Needed before the website is public
+
+| What | Who |
+|---|---|
+| Send the real facts and photos in [docs/CLINIC_LIST.md](docs/CLINIC_LIST.md) | Clinic |
+| Read every medical text in `src/content/treatments.ts` | A doctor of the clinic |
+| Check the website against the advertising rules, and the privacy page | Lawyer |
+| Choose the web address, and put the server behind HTTPS. The form, the private links and the sign-in need the server. The prototype keeps everything in the browser | Owner |
+| Choose how a patient gets the code of a private link. Today reception says it at the desk or on the phone. Sending it by SMS needs a paid and registered sender | Owner |
+| Decide how long a request from the website is kept. Nothing deletes it by itself yet | Owner, lawyer |
+
 ## Not built
 
+- The website: sending links by WhatsApp or SMS without a person, online payment, choosing a free time slot, Hindi and Marathi.
 - Two-step sign-in, and a way for owners to reset their own lost password. Another owner can reset it.
 - Emergency access to the tenant doctor's notes.
 - A price list in three languages, a daily medical waste register and a place for each doctor's QR code. The rules in [docs/RULES.md](docs/RULES.md) may ask for them later.
@@ -35,6 +47,8 @@
 ## Checked
 
 - 19 server tests through real logins: the seven checks from the spec, every read and step refused to every role without the right, consent, prescriptions, refunds, stock against its ledger, undo, sign-in limits, nightly backup, export and removal of one person's data.
+- 11 tests of the website: every link and file, page weight, sample marks, forbidden words, the request form, private links with wrong codes, limits, and the server that hands it out.
+- Every page of the website looked at in Chromium on phone and desktop width, in light and dark.
 - Every module clicked through in Chromium at laptop, tablet and phone size, in light and dark, with full and reduced motion.
 - The compiled program on Linux x64. The Arm version was built and started in an emulator, not on a real Arm server.
 - With 10,000 patients, 60,000 bills and 1,000 photos, most pages answer within 0.2 seconds, a two-year report within 0.7 seconds, and the app needs at most 260 MB of memory. With the demo data it needs 40 to 80 MB.

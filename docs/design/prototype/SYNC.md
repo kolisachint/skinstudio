@@ -5,6 +5,8 @@
 | Design the app follows | `skinstudio-v1.html` |
 | Chosen | 29-12-2026, the Animated prototype |
 | App code | `src/web/` |
+| Design the website follows | `skinstudio-site-v1.html` |
+| Website code | `src/site/` |
 
 ## Rules
 
@@ -19,6 +21,14 @@
 | Version | Date | What changed | Why |
 |---|---|---|---|
 | v1 | 29-12-2026 | First version. The same page the owner approved, with only the version label changed. | The owner chose Animated. |
+
+The website has its own line of versions:
+
+| Version | Date | What changed | Why |
+|---|---|---|---|
+| site v1 | 29-12-2026 | First version: 20 pages, phone and desktop, light and dark. Colours, type and shapes come from v1 of the app. | The owner asked for a public website. Not chosen yet. |
+
+`bun scripts/site.ts design` writes the current website as such a file. Copy it here under a new name when a design is settled, and add its print to `prototypes/frozen.test.ts`. The films are too large for it and lie in `src/site/media`.
 
 ## Differences between the app and v1
 
@@ -43,3 +53,6 @@ All of these are in the code.
 | Motion | Entrances play once after signing in. Equipment moves for a short while. Each person can choose Full, Calm or Still | Motion that repeats all day tires staff. |
 | Clock | Real time. The demo starts at 11:40 AM and runs on | v1 stands still. |
 | Font | Comes with the app | v1 loads it from Google. The app must work without outside services. |
+| Patient | A button "Send a private link", and a panel that shows the link and its code once | The website shows patients their own visit, bill, prescription or consent text. |
+| Address | `/app` beside the website. A link such as `/app#visit-12` opens that screen | The team comes from messages and from the website. |
+| Arriving | A tick marks a confirmed visit | The word did not fit on a narrow screen. |
