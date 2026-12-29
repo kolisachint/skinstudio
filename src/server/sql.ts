@@ -70,13 +70,14 @@ export function translate(sql: string, kinds: string, facts: Facts): Said {
     use.push(seen - 1);
     return `$${use.length}::${k === "n" ? "bigint" : "text"}`;
   };
-  const loose = t.some((x) => low(x) === "left"), renamed = new Set(t.filter((_, i) => low(t[i - 1]) === "as").map(low));
+  // Tables behind a left join can be empty in a row, whatever their columns say.
+  const loose = new Set(t.flatMap((x, i) => { if (low(x) !== "left") return []; const k = low(t[i + 1]) === "outer" ? i + 3 : i + 2; return [low(t[k]), low(t[k + 1]) === "as" ? low(t[k + 2]) : low(t[k + 1])]; })), renamed = new Set(t.filter((_, i) => low(t[i - 1]) === "as").map(low));
   /** SQLite puts empty values first, PostgreSQL last. */
   const ordered = (i: Tok[]): string[] => {
     const words = i.map(low);
     if (words.includes("nulls")) return walk(i);
     const down = words.at(-1) === "desc", bare = words.at(-1) === "asc" || down ? i.slice(0, -1) : i, col = low(bare.at(-1));
-    const sure = !loose && facts.solid.has(col) && !renamed.has(col) && (bare.length === 1 || (bare.length === 3 && bare[1]?.s === "."));
+    const sure = facts.solid.has(col) && !renamed.has(col) && (bare.length === 1 ? !loose.size : bare.length === 3 && bare[1]?.s === "." && !loose.has(low(bare[0])));
     return [...walk(i), ...(sure ? [] : [down ? "nulls last" : "nulls first"])];
   };
   function walk(x: Tok[]): string[] {

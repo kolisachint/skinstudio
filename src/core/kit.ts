@@ -1,5 +1,5 @@
 // Small tools that every module uses: the database door, dates, money and refusals.
-// The app talks to the database only through `Db`, so another database needs one new adapter. See src/server/store.ts.
+// The app talks to the database only through `Db`: SQLite in the browser, PostgreSQL on the server. docs/DATABASE.md has the rules for queries.
 
 export interface Db {
   all<T = Row>(sql: string, ...p: Val[]): Promise<T[]>;

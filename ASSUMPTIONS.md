@@ -5,7 +5,8 @@ Where the spec left something open, this is what the app does.
 ## The build
 
 - Bun 1.5 with ahead-of-time compile replaces Vite, Node, Express and Prisma. React and TypeScript stay.
-- The data is in one SQLite file. All database calls go through one small door (`Db` in `src/core/kit.ts`), and the calls wait for an answer, so PostgreSQL needs one new adapter in `src/server/store.ts`, a PostgreSQL version of `schema.sql`, and a move of the data.
+- The data is in PostgreSQL, the owner's choice of 29-12-2026. The plan is PostgreSQL on the same server as the app. The demo in the browser keeps SQLite. Both share one `schema.sql` and one set of queries.
+- The app adds new tables and columns by itself when its tables are made ready, and never changes or removes one that has data.
 - The app calls no outside service. WhatsApp opens with the text filled in, and a person presses send.
 
 ## Who sees what
@@ -45,6 +46,8 @@ Where the spec left something open, this is what the app does.
 ## Privacy and records
 
 - The app writes down who opened a patient's file, once per person and day.
+- The record only grows, also through a restore: lines written after the backup stay, and lines of another server's backup are added. Only the demo starts with an empty record each day.
+- Before a restore, today's data is saved as a backup of its own.
 - Personal data can be removed only when the last visit is older than the record years, 3 by default. Bills stay without the name. Lines in the record that name the person stay.
 - Photos are made smaller on the device, and the place and camera data that phones hide in them are dropped.
 

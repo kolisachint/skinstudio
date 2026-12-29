@@ -78,7 +78,7 @@ Each point names what the spec asks and what I suggest in its place. The last li
 
 - Spec: You asked for Bun 1.5 AOT. The spec says Vite, Node, Express and Prisma.
 - Instead: I followed you. Bun calls this compiler experimental, so the normal Bun build stays one flag away. It compiles the server only, so screens do not get faster. Bun's own SQLite worked in a small compiled test, so I suggest it in place of Prisma, which I have not tested.
-- Status: In the app. The server runs ahead-of-time compiled on Linux x64 and Arm. SQLite takes the place of Prisma.
+- Status: In the app. The server runs ahead-of-time compiled on Linux x64 and Arm. PostgreSQL holds the data, through Bun's own connection, without Prisma. The demo in the browser uses SQLite.
 
 ## What I read
 

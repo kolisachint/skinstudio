@@ -183,6 +183,7 @@ test("what is wrong with the set-up is said in plain words, without the password
   try {
     const all = await Promise.all([openStore(undefined), openStore("clinic.db"), openStore(url.replace("test-password", "secret-word")), openStore(url.replace(/\/[^/]*$/, "/nowhere")), openStore(url.replace(/:\d+\//, ":9/")), openStore(owner), openStore(empty.url), makeTables({ owner, url: owner }), makeTables({ owner, url }), createApp({ dir: tmpdir(), demo: false, url })].map(say));
     for (const [i, x] of ["is not set", "not an address", "", "no database called", "No PostgreSQL answers", "not the owner's", "missing or older", "same login", "holds the demo", "holds the demo"].entries()) expect(all[i]).toContain(x);
+    expect(all[2]).toMatch(/^fine$|refused the login "skin_/); // A throwaway PostgreSQL asks for no password.
     expect(all.join(" ")).not.toMatch(/secret-word|test-password/);
   } finally { await empty.drop(); }
 });

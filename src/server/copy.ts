@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
-import { type Db, nowAt, type Val } from "../core/kit";
+import { type Db, nowAt, plural, type Val } from "../core/kit";
 import { type Piece, replace } from "./backup";
 import { openStore, schema, Trouble } from "./store";
 
@@ -34,7 +34,7 @@ export async function copy(file: string, url: string | undefined): Promise<{ pat
     if (await db.get("select 1 from users")) throw new Trouble("The database holds a clinic already. Copy into an empty one.");
     // The money and the stock must be the same on both sides, or nothing is copied.
     const SUMS = ["select coalesce(sum(paise), 0) n from payments", "select coalesce(sum(qty * paise - discount), 0) n from lines", "select coalesce(sum(credit), 0) n from invoices", "select coalesce(sum(qty), 0) n from batches", ...["patients", "appts", "treatments", "rx", "consents", "photos", "invoices", "payments", "moves"].map((t) => `select count(*) n from ${t}`)];
-    await replace(db, pieces(d), { at: nowAt(Date.now()).at, who: null, act: "restore", what: `Brought over ${got.patients} patients and ${got.invoices} bills from the older app` }, async (t: Db) => {
+    await replace(db, pieces(d), { at: nowAt(Date.now()).at, who: null, act: "restore", what: `Brought over ${plural(got.patients, "patient")} and ${plural(got.invoices, "bill")} from the older app` }, async (t: Db) => {
       for (const s of SUMS) if ((await t.get<{ n: number }>(s))?.n !== (d.query(s).get() as { n: number }).n) throw new Trouble(`The two sides differ, so nothing was copied: ${s}`);
     });
     return got;

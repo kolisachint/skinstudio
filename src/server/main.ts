@@ -1,4 +1,5 @@
 import page from "./web.gen.html" with { type: "text" };
+import { plural } from "../core/kit";
 import { createApp } from "./app";
 import { BadBackup } from "./backup";
 import { copy } from "./copy";
@@ -13,7 +14,7 @@ if (args[0] === "tables") { const r = await makeTables({ owner, url, demo }).cat
 if (args[0] === "copy") {
   if (owner) await makeTables({ owner, url }).catch(sorry);
   const r = await copy(args[1] ?? "data/clinic.db", url).catch(sorry);
-  console.log(`Copied ${r.patients} patients and ${r.invoices} bills. The old file is unchanged. Everyone signs in again.`); process.exit(0);
+  console.log(`Copied ${plural(r.patients, "patient")} and ${plural(r.invoices, "bill")}. The old file is unchanged. Everyone signs in again.`); process.exit(0);
 }
 if (args[0]) { console.error(`There is no command "${args[0]}". There are "tables" and "copy FILE".`); process.exit(1); }
 const app = await createApp({ dir: env["DATA_DIR"] ?? "data", demo, page: String(page), site: openSite(env["SITE_DIR"] ?? "dist/site"), trustProxy }).catch(sorry);

@@ -8,7 +8,14 @@ All people, numbers, prices and pictures in the demo and on the website are inve
 
 ## Start the demo
 
-You need [Bun](https://bun.com). The project brings its own copy of Bun 1.5.
+You need [Bun](https://bun.com) and [PostgreSQL](https://www.postgresql.org) 16 or newer. The project brings its own copy of Bun 1.5.
+
+| Computer | Install PostgreSQL |
+|---|---|
+| Mac | `brew install postgresql@16` |
+| Ubuntu 24.04 | `sudo apt install postgresql` |
+
+You set up nothing in it. The command below starts a PostgreSQL of its own, only for this folder, and stops it again. On a Mac this was not tried yet.
 
 ```
 bun install
@@ -93,11 +100,17 @@ The hero film starts after the page has loaded. `test/site.test.ts` fails when a
 ## A real clinic
 
 ```
-bun run build          # makes ./dist/skinstudio, one file with everything inside
-DATA_DIR=/srv/clinic ./dist/skinstudio
+bun run build                          # makes ./dist/skinstudio, one file with the whole app inside
+export DATABASE_URL=postgres://skin_app:...@localhost:5432/clinic
+export DATABASE_OWNER_URL=postgres://skin_owner:...@localhost:5432/clinic
+./dist/skinstudio tables               # makes the tables. Again after each update
+unset DATABASE_OWNER_URL
+DATA_DIR=/srv/clinic ./dist/skinstudio # backups go to DATA_DIR
 ```
 
-The first start prints a setup code. Open the address, enter the code and make the owner's login. The clinic starts empty, without prices. [docs/HOSTING.md](docs/HOSTING.md) says how to run it on a small server, and how to move it to another one.
+The data is in PostgreSQL, with two logins: the owner makes the tables, and the app works with a login that can add to the record of who did what but never change it.
+
+The first start prints a setup code. Open the address, enter the code and make the owner's login. The clinic starts empty, without prices. [docs/HOSTING.md](docs/HOSTING.md) says how to make the two logins, run it on a small server, and move it to another one. [docs/DATABASE.md](docs/DATABASE.md) explains the database.
 
 ## Work on it
 
@@ -105,8 +118,9 @@ The first start prints a setup code. Open the address, enter the code and make t
 |---|---|
 | `bun run start` | Builds the website and the screens, and starts the demo |
 | `bun run site:dev` | The website alone, built again after every change |
-| `bun run clinic` | The same with a real, empty clinic in `./data` |
-| `bun run test` | All automated tests, the seven checks from the spec among them |
+| `bun run clinic` | The same with an empty clinic, for trying the first start |
+| `DATABASE_URL=... bun run start` | The demo on a PostgreSQL that runs already. `DATABASE_OWNER_URL` names the owner's login |
+| `bun run test` | All automated tests, the seven checks from the spec among them. They start a throwaway PostgreSQL, or use the server in `TEST_DATABASE_URL` |
 | `bun run check` | Types, and whether everything compiles ahead of time |
 | `bun run build` | One program for the computer you run it on |
 | `bun run demo-page` | `dist/skinstudio-demo.html`: the whole app in one page, without a server |
@@ -114,14 +128,14 @@ The first start prints a setup code. Open the address, enter the code and make t
 
 | Folder | What is in it |
 |---|---|
-| `src/core` | The clinic's rules. [`schema.sql`](src/core/schema.sql) is the database, [`access.ts`](src/core/access.ts) says who may do what, [`seed.ts`](src/core/seed.ts) makes the demo |
-| `src/server` | Logins, sessions, live updates, backups. [`store.ts`](src/server/store.ts) is the only file that knows which database it is |
+| `src/core` | The clinic's rules. [`schema.sql`](src/core/schema.sql) holds the tables, [`access.ts`](src/core/access.ts) says who may do what, [`seed.ts`](src/core/seed.ts) makes the demo |
+| `src/server` | Logins, sessions, live updates, backups. Only `store.ts`, `sql.ts`, `backup.ts` and `copy.ts` know which database it is |
 | `src/web` | The screens |
 | `src/content` | Everything the clinic says about itself: treatments, doctors, products, prices, hours |
 | `src/site` | The website. [`shell.ts`](src/site/shell.ts) lists the pages, `client` holds its small scripts |
 | `media` | How the pictures and films were made |
-| `src/demo` | The same app inside one page |
-| `test` | Tests through a real server. [`checks.test.ts`](test/checks.test.ts) holds the seven checks |
+| `src/demo` | The same app inside one page, with a small SQLite in the browser |
+| `test` | Tests through a real server. [`checks.test.ts`](test/checks.test.ts) holds the seven checks, [`sql.test.ts`](test/sql.test.ts) reads every query with PostgreSQL |
 | `prototypes`, `docs/design/prototype` | The designs. [SYNC.md](docs/design/prototype/SYNC.md) keeps design and app in step |
 
-See also [ASSUMPTIONS.md](ASSUMPTIONS.md), [KNOWN_GAPS.md](KNOWN_GAPS.md), [CHALLENGES.md](CHALLENGES.md) and [docs/RULES.md](docs/RULES.md).
+See also [ASSUMPTIONS.md](ASSUMPTIONS.md), [KNOWN_GAPS.md](KNOWN_GAPS.md), [CHALLENGES.md](CHALLENGES.md), [docs/DATABASE.md](docs/DATABASE.md) and [docs/RULES.md](docs/RULES.md).

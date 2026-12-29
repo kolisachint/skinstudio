@@ -103,6 +103,7 @@ test("the small differences are turned into PostgreSQL's words", () => {
   expect(say("select r.name as roomName from rooms r where name like ? or name not like '%' || ? order by x, id desc, y desc", "tt")).toBe(`select r.name as "roomName" from rooms r where name ilike $1::text escape '' or name not ilike '%' || $2::text escape '' order by x nulls first, id desc, y desc nulls last`);
   expect(say("insert or ignore into leads (name) values (?)", "t")).toBe("insert into leads ( name ) values ( $1::text ) on conflict do nothing returning id");
   expect(say("select ifnull(sum(a), 0) from t where b is not distinct from ? limit ?", "tn")).toBe("select coalesce ( cast ( sum ( a ) as bigint ) , 0 ) from t where b is not distinct from $1::text limit $2::bigint");
+  expect(say("select a.id, u.name from audit a left join users u on u.id = a.who order by u.name, a.id desc")).toBe("select a.id , u.name from audit a left join users u on u.id = a.who order by u.name nulls first, a.id desc");
   expect(say("select 'who? it''s -- me' from t -- a note with a ?")).toBe("select 'who? it''s -- me' from t");
 });
 test("what the two databases read differently is refused with a hint", () => {
