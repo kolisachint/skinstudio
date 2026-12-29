@@ -92,7 +92,7 @@ export function Visit({ id }: { id: number }) {
             {early && a.late && !past && <button className="btn ghost" disabled={busy} onClick={() => run(noshow)}>Did not come</button>}
             {live && <Because ask="Cancel the visit" go="Cancel it" send={(why) => app.do("visit.close", { id, as: "cancelled", why })} />}
             {done && <Because ask="Give the session back" go="Give it back" send={(why) => app.do("session.reverse", { id, why })} />}</> : null} />
-          <button className="link" onClick={() => open({ kind: "ask", what: "help", appt: id, patient: a.patient, about: `${a.name}, ${a.what}` })}>Ask a colleague</button>
+          <button className="link" onClick={() => open({ kind: "ask", what: "help", appt: id, patient: a.patient, about: `${a.name}, ${a.what}`, back: { kind: "visit", id } })}>Ask a colleague</button>
         </div>}
       {r && <div className="facts" data-part="Session"><h3>Session record</h3><dl>{([["Area", r["area"]], ["Done by", r["operatorName"]], ["Energy", r["energy"]], ["Pulse", r["pulse"]], ["Passes", r["passes"]], ["Shots", r["shots"]], ["Skin", r["skin"]], ["What happened", r["adverse"]], ["Note", r["note"]], ["Next session", r["next"] ? dmy(String(r["next"])) : ""]] as const).filter((x) => x[1]).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl></div>}
       {a.note && a.note !== r?.["note"] && <p>{a.note}{a.by ? <span className="hush"> {a.by}</span> : null}</p>}

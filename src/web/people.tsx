@@ -59,7 +59,7 @@ export function Person({ id }: { id: number }) {
       {facts.length > 0 && <ul className="brief" data-part="What to know">{facts.map((f) => <li key={f}>{f}</li>)}</ul>}
       <div className="stack">
         <Steps main={steps[0] ?? null} side={steps.slice(1)} say="More for this patient" />
-        <button className="link" onClick={() => open({ kind: "ask", what: "help", patient: id, about: p.name })}>Ask a colleague</button>
+        <button className="link" onClick={() => open({ kind: "ask", what: "help", patient: id, about: p.name, back: { kind: "person", id } })}>Ask a colleague</button>
       </div>
       {p.due > 0 && <p className="due">{inr(p.due)} due in all</p>}
       {p.advance > 0 && <button className="row" onClick={() => open({ kind: "advance", patient: id })}><span><b>{inr(p.advance)} paid in advance</b><span>Use it on the next bill</span></span></button>}

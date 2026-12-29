@@ -133,7 +133,7 @@ function Inside({ p }: { p: Panel }) {
     case "compare": return <Compare patient={p.patient} />;
     case "book": return <Book from={p} />;
     case "block": return <Block from={p} />;
-    case "bill": return <BillPanel id={p.id} />;
+    case "bill": return <BillPanel id={p.id} back={p.back} />;
     case "sell": return <Sell who={p.who} item={p.item} />;
     case "packsell": return <PackSell who={p.who} />;
     case "pack": return <PackPanel id={p.id} patient={p.patient} />;

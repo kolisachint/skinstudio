@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { MODES } from "../core/words";
 import { addDays, clock, dmy, inr, plural } from "../core/kit";
-import { useApp, useGet, useNow, useOnce, useSend } from "./client";
+import { type Panel, useApp, useGet, useNow, useOnce, useSend } from "./client";
 import { Area, Because, called, Chips, Count, Days, Empty, Face, Field, Form, minute, Open, paise, rupees, same, springy, useNarrow, Wait, Who } from "./bits";
 import { Request, stand } from "./asks";
 import { Icon } from "./icons";
@@ -58,7 +58,7 @@ export function CloseDay({ date }: { date: string }) {
 }
 
 /** One bill: take money with the gauge, print it, or cancel and refund with a reason. */
-export function BillPanel({ id }: { id: string }) {
+export function BillPanel({ id, back: from }: { id: string; back?: Panel | undefined }) {
   const app = useApp(), { can, me } = app, q = useGet("bill", { id }), b = q.data, [text, setText] = useState<string | null>(null), [mode, setMode] = useState<string>("UPI"), [done, setDone] = useState(false), [back, setBack] = useState(""), [out, setOut] = useState<string>("UPI"), [shelf, setShelf] = useState<boolean | null>(null), [busy, run] = useSend(), asks = useGet("asks").data;
   if (!b) return <Wait q={q}>{null}</Wait>;
   const net = b.total - b.credit, amount = text ?? rupees(b.due), p = paise(amount), bad = p === null || p <= 0 ? "Enter an amount above ₹0." : p > b.due ? `Only ${inr(b.due)} is due.` : mode === "Advance" && p > b.advance ? `Only ${inr(b.advance)} was paid in advance.` : "", share = net ? Math.min(1, (b.paid + (done || bad || p === null || b.due === 0 ? 0 : p)) / net) : 1;
@@ -80,6 +80,7 @@ export function BillPanel({ id }: { id: string }) {
         {done && b.due === 0 && me.motion === "full" && Array.from({ length: 12 }, (_, k) => <motion.i key={k} className={`spark m${k % 4}`} initial={{ x: 0, y: 0, scale: 1 }} animate={{ x: Math.cos(k * 0.524) * 135, y: Math.sin(k * 0.524) * 135, scale: 0 }} transition={{ duration: 0.8, ease: "easeOut", delay: 0.15 }} />)}
         {b.due > 0 && <p><b>{inr(bad || p === null ? 0 : p)}</b><span>of {inr(b.due)} due</span></p>}</div>}
       {!b.cancelled && b.due === 0 && <p className="center" role="status">Fully paid.</p>}
+      {from && <button className={`btn ${b.due > 0 ? "ghost" : ""}`} onClick={() => app.open(from)}>{from.kind === "desk" ? "Back to the desk" : "Back"}</button>}
       {!b.cancelled && b.due > 0 && <form className="form" onSubmit={(e) => { e.preventDefault(); if (!bad) void run(async () => { if (await app.do("bill.pay", { id, paise: p, mode })) { setDone(true); setText(null); } }); }}>
         <Field label="Amount in rupees" inputMode="decimal" value={amount} set={setText} />
         <input type="range" aria-label="Slide the amount" min={0} max={b.due} step={10_000} value={Math.min(p ?? 0, b.due)} onChange={(e) => setText(rupees(Number(e.target.value) + 10_000 > b.due ? b.due : Number(e.target.value)))} />

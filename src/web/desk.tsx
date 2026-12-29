@@ -33,7 +33,7 @@ function Products({ who, appt, sell, main }: { who: number; appt: number; sell: 
   const app = useApp(), [on, setOn] = useState<number[]>([]), [sure, setSure] = useState(false), [busy, run] = useSend(), warn = useWarnings(sell.map((s) => s.item), who), w = (id: number) => warn.get(id) ?? null, want = sell.filter((s) => on.includes(s.item) && !w(s.item)?.stop), check = want.some((s) => w(s.item));
   const leave = (rest: { item: number }[]) => { for (const s of rest) unwanted.add(`${appt}-${s.item}`); app.refresh(); };
   return <div className="goods">{sell.map((s) => <div key={s.item}>{w(s.item)?.stop
-      ? <div className="warn"><span><b>{s.name}</b><br />{w(s.item)?.say}</span><Open to={{ kind: "ask", what: "sale", patient: who, item: s.item, about: s.name }}>Ask the doctor</Open></div>
+      ? <div className="warn"><span><b>{s.name}</b><br />{w(s.item)?.say}</span><Open to={{ kind: "ask", what: "sale", patient: who, item: s.item, about: s.name, back: { kind: "desk", appt } }}>Ask the doctor</Open></div>
       : <Tick on={on.includes(s.item)} set={(v) => { setSure(false); setOn((o) => (v ? [...o, s.item] : o.filter((x) => x !== s.item))); }}><b>{s.name}</b>, {inr(s.paise)}</Tick>}</div>)}
     {want.map((s) => w(s.item)).filter((x) => x !== null).map((x) => <p className="warn" role="alert" key={x.say}>{x.say}</p>)}
     {check && <Tick on={sure} set={setSure}>I have checked this with the patient</Tick>}
@@ -54,13 +54,13 @@ export function Desk({ appt }: { appt: number }) {
       {(steps.length > 0 || later) && <ol className="steps">
         {steps.map((s) => s.key === "print" ? d.rx.map((x, n) => { const did = printed.has(x.id); return line(`x${x.id}`, did, `Print the prescription${x.version > 1 ? `, version ${x.version}` : ""}`, x.doctor, <PrintRx id={x.id} kind={did ? "btn small ghost" : kind("print", d.rx.findIndex((y) => !printed.has(y.id)) - n)} done={app.refresh}>{did ? "Again" : "Print"}</PrintRx>); })
           : s.key === "sell" ? line("sell", false, "Products from the prescription", "Tick what the patient wants", null, <Products who={v.patient} appt={appt} sell={sell} main={next === "sell"} />)
-          : s.key === "pay" ? (s.done ? line("pay", true, "Paid", bills.map((b) => b.id).join(", "), null) : due.map((b, n) => line(b.id, false, `Take ${inr(b.due)}`, `${b.id}, ${b.what}`, <button className={kind("pay", n)} aria-label={`Take the payment for ${b.id}`} onClick={() => app.open({ kind: "bill", id: b.id })}>Take</button>)))
+          : s.key === "pay" ? (s.done ? line("pay", true, "Paid", bills.map((b) => b.id).join(", "), null) : due.map((b, n) => line(b.id, false, `Take ${inr(b.due)}`, `${b.id}, ${b.what}`, <button className={kind("pay", n)} aria-label={`Take the payment for ${b.id}`} onClick={() => app.open({ kind: "bill", id: b.id, back: { kind: "desk", appt } })}>Take</button>)))
           : d.plan && line("book", false, "Book the next visit", planSay(d.plan), <button className={kind("book")} aria-label={`${d.plan.today ? "Walk-in now" : "Book"}, ${d.plan.what}`} onClick={() => d.plan && app.open(planPanel(v.patient, d.plan, now, { kind: "desk", appt }))}>{d.plan.today ? "Walk-in now" : "Book"}</button>,
             ask ? <div className="warn"><p>Take this off the list? Nobody will remind {name}. If you leave it, you get a call to make on a later day.</p><div className="two"><button className="btn small" disabled={busy} onClick={() => run(async () => { if (await app.do("plan.drop", { id: d.plan?.id })) setAsk(false); })}>Take it off</button><button className="btn small ghost" onClick={() => setAsk(false)}>Leave it</button></div></div> : <button className="link" onClick={() => setAsk(true)}>Not now</button>))}
         {later && line("later", true, "Next visit is booked", `${later.what}, ${dmy(later.date)}, ${clock(later.start)}`, null)}</ol>}
       {before > 0 && <p className="hush">{inr(before)} is still open from before today.</p>}
       <button className={next ? "btn ghost" : "btn"} disabled={busy} onClick={() => run(async () => { if (await app.do("visit.away", { id: appt })) app.close(); })}>{name} can go home</button>
-      <More say="Something else"><Open to={{ kind: "ask", what: "help", appt, patient: v.patient, about: v.name }}>Ask for help</Open><Open to={{ kind: "visit", id: appt }}>Open the visit</Open>{d.rx.map((x) => <PrintRx key={x.id} id={x.id} kind="btn ghost" size="A4" done={app.refresh}>Print the prescription on A4</PrintRx>)}</More>
+      <More say="Something else"><Open to={{ kind: "ask", what: "help", appt, patient: v.patient, about: v.name, back: { kind: "desk", appt } }}>Ask for help</Open><Open to={{ kind: "visit", id: appt }}>Open the visit</Open>{d.rx.map((x) => <PrintRx key={x.id} id={x.id} kind="btn ghost" size="A4" done={app.refresh}>Print the prescription on A4</PrintRx>)}</More>
     </>
   );
 }

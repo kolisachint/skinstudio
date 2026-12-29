@@ -95,7 +95,7 @@ test("the whole visit: website, reception, doctor, treatment, desk, next visit a
 });
 test("a request is confirmed as a whole or not at all, and a known person needs no new form", async () => {
   const ira = (await desk.get("leads")).list.find((x) => x.name === "Ira Sawant"), n = async () => (await desk.get("patients")).n, was = await n();
-  expect(ira).toMatchObject({ service: 5, day: TUE, part: "Morning", source: "Website" });
+  expect(ira).toMatchObject({ service: 5, day: TUE, part: "Afternoon", source: "Website" });
   const at = { id: ira?.id, age: 31, gender: "F", notice: true, service: 5, doctor: 2, date: TUE };
   // The doctor's break: nothing is booked, nobody is added, and the request stays open.
   expect((await desk.refused("do", "lead.confirm", { ...at, start: 840 })).say).toContain("away then");

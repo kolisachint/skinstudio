@@ -20,7 +20,7 @@ const db: Db = {
 };
 let inside = false;
 /** Tables or sample people of an older version of this page do not fit any more. Then the demo starts again. */
-const MADE = `3-${[...String(schema)].reduce((h, x) => (h * 31 + x.charCodeAt(0)) | 0, 7)}`;
+const MADE = `4-${[...String(schema)].reduce((h, x) => (h * 31 + x.charCodeAt(0)) | 0, 7)}`;
 const use = (bytes?: Uint8Array) => { raw.close(); raw = new SQL.Database(bytes); raw.run("pragma foreign_keys = on"); };
 const now = () => nowAt(Date.now() + shift);
 async function keep(): Promise<void> { const bytes = raw.export(); raw.run("pragma foreign_keys = on"); stamp = `${Date.now()}-${Math.random()}`; await store.save({ stamp, day, bytes, made: MADE }).catch(() => {}); }
