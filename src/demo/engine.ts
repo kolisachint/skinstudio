@@ -24,13 +24,13 @@ const MADE = `4-${[...String(schema)].reduce((h, x) => (h * 31 + x.charCodeAt(0)
 const use = (bytes?: Uint8Array) => { raw.close(); raw = new SQL.Database(bytes); raw.run("pragma foreign_keys = on"); };
 const now = () => nowAt(Date.now() + shift);
 async function keep(): Promise<void> { const bytes = raw.export(); raw.run("pragma foreign_keys = on"); stamp = `${Date.now()}-${Math.random()}`; await store.save({ stamp, day, bytes, made: MADE }).catch(() => {}); }
+// The demo's clock stands still while no page of it is open. Otherwise everybody would be late when someone comes back in the evening.
+const SEEN = "skin-seen", seen = (): number => { try { return Number(localStorage.getItem(SEEN)) || 0; } catch { return 0; } }, see = () => { try { if (document.visibilityState === "visible") localStorage.setItem(SEEN, String(Date.now())); } catch { /* the clock runs on */ } };
 async function fresh(): Promise<void> {
-  use(); raw.exec(String(schema)); shift = demoShift(Date.now()); day = now().date;
+  see(); use(); raw.exec(String(schema)); shift = demoShift(Date.now()); day = now().date;
   await db.tx(async (t) => { await demo(t, now(), (p) => `plain:${p}`); await put(t, "shift", shift); await put(t, "backupPass", "demo"); });
   await keep();
 }
-// The demo's clock stands still while no page of it is open. Otherwise everybody would be late when someone comes back in the evening.
-const SEEN = "skin-seen", seen = (): number => { try { return Number(localStorage.getItem(SEEN)) || 0; } catch { return 0; } }, see = () => { try { if (document.visibilityState === "visible") localStorage.setItem(SEEN, String(Date.now())); } catch { /* the clock runs on */ } };
 async function pause(): Promise<void> {
   if (document.visibilityState !== "visible") return;
   const last = seen(), away = Date.now() - last;

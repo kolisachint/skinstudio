@@ -61,7 +61,7 @@ export function Ask({ from }: { from: AskFrom }) {
     <h3>Who should help?</h3><div className="whom"><Chips<number | string> from={[...jobs, ...team.map((t) => [t.id, <Mate key={t.id} name={short(t.name)} job={t.job} />] as const)]} value={to} set={setTo} label="Who should help" /></div>
     <Area label="What do you need?" value={say} set={setSay} {...((can("clinical") || can("session")) && (role === "any" || role === "reception") ? { hint: "Reception reads this too, so leave out allergies and the diagnosis." } : {})} />
     <div className="chips" role="group" aria-label="Ready sentences">{READY[me.role].map((x) => <button type="button" key={x} onClick={() => setSay(x)}>{x}</button>)}</div>
-    {about && tied && <div className="row"><span><b>{about}</b><span>They can open it from your question.</span></span><button type="button" className="btn small" aria-label={`Leave out: ${about}`} onClick={() => setTied(false)}>Leave out</button></div>}
+    {about && tied && <div className="row"><span><b>{about}</b><span>They can open it from your question.</span></span><button type="button" className="btn small ghost" aria-label={`Leave out: ${about}`} onClick={() => setTied(false)}>Leave out</button></div>}
     <Tick on={urgent} set={setUrgent}>It is urgent</Tick>
     <button className="btn" disabled={busy || say.trim().length < 2}>Send</button></form></Wait>;
 }
@@ -102,6 +102,6 @@ export function Asks() {
     <h3>For you</h3>{d.waiting.length ? <ul className="stack">{d.waiting.map((a) => <Request key={a.id} a={a} team={d.team} on={a.id === on} {...(d.waiting.length > 1 ? { turn: () => setAt(a.id === on ? 0 : a.id) } : {})} />)}</ul> : <Empty>Nothing waits for you.</Empty>}
     {d.mine.length > 0 && <><h3>What you asked</h3><ul className="rows">{d.mine.map((a) => { const text = a.kind === "help" ? a.say : a.title; return <li className="row tall" key={a.id}><span><b>{text}</b><span>{a.urgent && a.status !== "answered" && <em>Urgent. </em>}{stand(a)}</span></span>
       {a.kind === "sale" && a.yes && a.patient && a.item && <Open to={{ kind: "sell", who: a.patient, item: a.item }}>Make the bill</Open>}
-      {a.status === "answered" ? <button className="btn small" aria-label={`Done: ${text}`} disabled={busy} onClick={() => run(() => app.do("ask.close", { id: a.id }))}>Done</button> : ["help", "sale", "refund", "order"].includes(a.kind) && <button className="btn small" aria-label={`Take it back: ${text}`} disabled={busy} onClick={() => run(() => app.do("ask.close", { id: a.id }))}>Take it back</button>}</li>; })}</ul></>}
+      {a.status === "answered" ? <button className="btn small" aria-label={`Done: ${text}`} disabled={busy} onClick={() => run(() => app.do("ask.close", { id: a.id }))}>Done</button> : ["help", "sale", "refund", "order"].includes(a.kind) && <button className="btn small ghost" aria-label={`Take it back: ${text}`} disabled={busy} onClick={() => run(() => app.do("ask.close", { id: a.id }))}>Take it back</button>}</li>; })}</ul></>}
   </>;
 }
