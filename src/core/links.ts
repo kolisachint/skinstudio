@@ -1,4 +1,6 @@
-import { can, type Ctx, type Door, door, log, patient, settings, visit } from "./access";
+import { can, type Ctx, type Door, doctors, door, log, patient, settings, visit } from "./access";
+import { raise } from "./asks";
+import { call, settle, uncall } from "./flow";
 import { bills } from "./bills";
 import { cards, STATUS } from "./diary";
 import { addDays, clock, type Db, digits, dmy, type In, int, isDate, list, need, no, type Now, opt, pick, str, weekday } from "./kit";
@@ -19,6 +21,7 @@ const freshCode = (): string => { const n = new Uint32Array(1); do crypto.getRan
 /** Makes a link, and closes older ones for the same thing. The key and the code are shown once and never stored. */
 export async function makeLink(c: Ctx, p: { id: number; name: string }, kind: LinkKind, ref: string | number, ends = addDays(c.now.date, DAYS), key = freshKey(), code = freshCode()) {
   await c.db.run("update links set closed = ? where patient = ? and kind = ? and ref = ? and closed is null", c.now.at, p.id, kind, String(ref));
+  await uncall(c.db, "locked", `${p.id}-${kind}-${ref}`);
   await c.db.run("insert into links (hash, code, patient, kind, ref, made, by, ends) values (?,?,?,?,?,?,?,?)", await print(key), await print(`${key}:${code}`), p.id, kind, String(ref), c.now.at, c.me.id, ends);
   await log(c, "link", `Made a private link for ${p.name}: ${WHAT[kind].toLowerCase()}, open until ${dmy(ends)}`, p.id);
   return { say: "The link is ready", key, code, ends, what: WHAT[kind] };
@@ -63,7 +66,7 @@ async function enter(db: Db, now: Now, i: In): Promise<LRow> {
     if (l.code !== proof) {
       await t.run("update links set tries = tries + 1 where id = ?", l.id);
       const left = TRIES - l.tries - 1;
-      if (left === 0) await outside(t, now, "link", "A private link was locked after 5 wrong codes", l.patient);
+      if (left === 0) { await outside(t, now, "link", "A private link was locked after 5 wrong codes", l.patient); await call(t, l.patient, "locked", `The private link is locked after 5 wrong codes: ${WHAT[l.kind].toLowerCase()}. Send a new one`, now.date, `${l.patient}-${l.kind}-${l.ref}`); }
       return left ? `That code is not right. You can try ${left === 1 ? "once more" : `${left} more times`}.` : GONE;
     }
     if (!l.opened) await outside(t, now, "link", `The private link was opened: ${WHAT[l.kind].toLowerCase()}`, l.patient);
@@ -77,8 +80,8 @@ export async function openLink(db: Db, now: Now, i: In) {
   const l = await enter(db, now, i), s = await settings(db), p = await db.get<{ name: string; guardian: string }>("select name, guardian from patients where id = ? and erased is null", l.patient) ?? no(GONE, 403);
   const base = { clinic: s.clinic, address: s.address, phone: s.phone, first: p.name.split(" ")[0] ?? "", ends: l.ends };
   if (l.kind === "visit") {
-    const a = await db.get<{ date: string; start: number; mins: number; status: string; what: string; doctor: string; room: string; treatment: number; service: number }>("select a.date, a.start, a.mins, a.status, a.service, s.name as what, s.treatment, u.name as doctor, r.name as room from appts a join services s on s.id = a.service join users u on u.id = a.doctor join rooms r on r.id = a.room where a.id = ?", Number(l.ref)) ?? no(GONE, 403);
-    return { ...base, kind: "visit" as const, ...a, treatment: a.treatment === 1, state: STATUS[a.status] ?? "", past: a.date < now.date || !["booked", "confirmed"].includes(a.status), asked: await db.get("select 1 from follows where patient = ? and done is null and why like 'Asks for another time%'", l.patient) !== undefined };
+    const a = await db.get<{ date: string; start: number; mins: number; status: string; what: string; doctor: string; room: string; treatment: number; service: number; wants: string }>("select a.date, a.start, a.mins, a.status, a.service, a.wants, s.name as what, s.treatment, u.name as doctor, r.name as room from appts a join services s on s.id = a.service join users u on u.id = a.doctor join rooms r on r.id = a.room where a.id = ?", Number(l.ref)) ?? no(GONE, 403);
+    return { ...base, kind: "visit" as const, ...a, treatment: a.treatment === 1, state: STATUS[a.status] ?? "", past: a.date < now.date || !["booked", "confirmed"].includes(a.status), asked: a.wants !== "", begun: a.date === now.date && a.start <= now.min, today: now.date, until: addDays(now.date, 90) };
   }
   if (l.kind === "bill") {
     const b = (await db.all<{ id: string; date: string; credit: number; cancelled: string | null }>("select id, date, credit, cancelled from invoices where id = ?", l.ref))[0] ?? no(GONE, 403);
@@ -91,21 +94,45 @@ export async function openLink(db: Db, now: Now, i: In) {
     return { ...base, kind: "rx" as const, date: x.at.slice(0, 10), full: p.name, lines: list<RxLine>(x.lines).map(({ type, name, potency, form, dose, often, days }) => ({ type, name, potency, form, dose, often, days })), advice: x.advice, follow: x.follow, replaced: x.replaced !== null, version: x.version, doctor: x.doctor, qual: x.qual, reg: x.reg };
   }
   const sv = Number(l.ref), t = await db.get<{ body: string; version: number; what: string }>("select t.body, t.version, s.name as what from consent_texts t join services s on s.id = ? where t.kind = 'treatment' and t.active = 1 and (t.service = s.id or t.service is null) order by t.service is null, t.version desc", sv) ?? no(GONE, 403);
-  return { ...base, kind: "consent" as const, what: t.what, body: t.body, version: t.version, guardian: p.guardian, signed: await db.get("select 1 from consents where patient = ? and kind = 'treatment' and service = ? and withdrawn is null", l.patient, sv) !== undefined, asked: await db.get("select 1 from follows where patient = ? and done is null and why like 'Has a question%'", l.patient) !== undefined };
+  return { ...base, kind: "consent" as const, what: t.what, body: t.body, version: t.version, guardian: p.guardian, signed: await db.get("select 1 from consents where patient = ? and kind = 'treatment' and service = ? and withdrawn is null", l.patient, sv) !== undefined, asked: await questioned(db, l.patient, l.ref) };
 }
+const questioned = async (db: Db, p: number, sv: string): Promise<boolean> => await db.get("select 1 from asks where kind = 'question' and patient = ? and ref = ? and status in ('open','coming')", p, sv) !== undefined;
 export type Opened = Awaited<ReturnType<typeof openLink>>;
-/** The few things a patient can do from a link. Each lands where the team works already: the visit itself, or the list of calls. */
+/** The few things a patient can do from a link. Each lands where the team works already: the visit itself, the list of calls, or a question to the doctor. */
 export async function useLink(db: Db, now: Now, i: In): Promise<{ say: string }> {
-  const l = await enter(db, now, i), step = pick(i, "step", ["confirm", "move", "question"], "Choose one.");
+  const l = await enter(db, now, i), step = pick(i, "step", ["confirm", "move", "cancel", "question"], "Choose one.");
   return await db.tx(async (t) => {
-    const call = async (why: string) => { await t.run("delete from follows where patient = ? and done is null and why like ?", l.patient, `${why.split(" ").slice(0, 3).join(" ")}%`); await t.run("insert into follows (patient, why, date) values (?,?,?)", l.patient, why, now.date); await outside(t, now, "link", why, l.patient); };
-    if (l.kind === "consent" && step === "question") { const s = await t.get<{ name: string }>("select name from services where id = ?", Number(l.ref)); await call(`Has a question about the consent for ${s?.name}`); return { say: "We will call you before your visit" }; }
+    if (l.kind === "consent" && step === "question") {
+      const sv = Number(l.ref), what = (await t.get<{ name: string }>("select name from services where id = ?", sv))?.name ?? "";
+      if (await questioned(t, l.patient, l.ref)) return { say: "We have your question" };
+      const a = await t.get<{ id: number; doctor: number }>("select id, doctor from appts where patient = ? and service = ? and date >= ? and status in ('booked','confirmed','arrived') order by date, start, id", l.patient, sv, now.date)
+        ?? await t.get<{ id: number; doctor: number }>("select id, doctor from appts where patient = ? and service = ? and status <> 'cancelled' order by date desc, start desc, id desc", l.patient, sv);
+      const p = await t.get<{ tenant: number | null }>("select tenant from patients where id = ?", l.patient), doctor = a?.doctor ?? p?.tenant ?? (await doctors(t)).find((d) => !d.tenant && d.does.includes(sv))?.id;
+      await raise(t, now, { kind: "question", by: null, ...(doctor ? { to: doctor } : { role: "owner" }), say: `Has a question about the consent for ${what}`, patient: l.patient, appt: a?.id ?? null, ref: l.ref });
+      await outside(t, now, "link", `Has a question about the consent for ${what}`, l.patient);
+      return { say: "Thank you. We will answer you before your visit" };
+    }
     const a = l.kind === "visit" ? await t.get<{ id: number; status: string; date: string; start: number }>("select id, status, date, start from appts where id = ?", Number(l.ref)) : undefined;
     if (!a || step === "question") return no("This link cannot do that.", 403);
     if (!["booked", "confirmed"].includes(a.status) || a.date < now.date) no("This visit can no longer change here. Please call us.");
-    if (step === "confirm") { if (a.status === "booked") { await t.run("update appts set status = 'confirmed' where id = ?", a.id); await outside(t, now, "confirm", "Confirmed the visit through the private link", l.patient); } return { say: "Thank you. We expect you" }; }
-    await call(`Asks for another time than ${dmy(a.date)}, ${clock(a.start)}`);
-    return { say: "We will call you with other times. Your visit stays booked until then" };
+    if (step === "confirm") {
+      if (a.status === "booked" || await t.get("select 1 from appts where id = ? and wants <> ''", a.id)) { await t.run("update appts set status = 'confirmed' where id = ?", a.id); await settle(t, a.id); await outside(t, now, "confirm", "Confirmed the visit through the private link", l.patient); }
+      return { say: "Thank you. We expect you" };
+    }
+    if (step === "cancel") {
+      if (a.date === now.date && a.start <= now.min) no("Your visit has begun by our clock. Please call us.");
+      await t.run("update appts set status = 'cancelled', why = 'The patient cancelled on the private page', coming = '' where id = ?", a.id);
+      await settle(t, a.id); await call(t, l.patient, "cancelled", `Cancelled the visit on ${dmy(a.date)}, ${clock(a.start)}. Offer a new time`, now.date, String(a.id));
+      await outside(t, now, "cancelled", `Cancelled the visit on ${dmy(a.date)} through the private link`, l.patient);
+      return { say: "Your visit is cancelled. We will call you and offer a new time" };
+    }
+    const day = i["day"], part = i["part"] ? pick(i, "part", PARTS, "Please choose a time of day.").toLowerCase() : "", closed = (await settings(t)).closed;
+    if (day !== undefined && day !== "" && (!isDate(day) || day < now.date || day > addDays(now.date, 90))) no("Please choose a day in the next three months.");
+    if (isDate(day) && closed.includes(weekday(day))) no(`We are closed on ${weekday(day)}s. Please choose another day.`);
+    const wants = isDate(day) ? `${weekday(day).slice(0, 3)} ${dmy(day)}${part ? `, ${part}` : ""}` : part ? `Any day, ${part}` : "Any other time", why = `Asks for another time: ${wants}`;
+    await t.run("update appts set wants = ? where id = ?", wants, a.id);
+    await call(t, l.patient, "move", why, now.date, String(a.id)); await outside(t, now, "link", why, l.patient);
+    return { say: "We will call you. Your visit stays booked until then" };
   });
 }
 
@@ -116,14 +143,14 @@ export async function webRequest(db: Db, now: Now, i: In): Promise<{ say: string
   if (str(i, "website")) return { say: "Thank you", id: 0 }; // Only a robot fills in the field that people cannot see.
   const name = need(i, "name", "Please write your name.", 2).slice(0, 80), mobile = digits(str(i, "mobile", 20)).slice(-10), s = await settings(db);
   if (mobile.length !== 10) no("Please write a mobile number with 10 digits.");
-  const sv = await db.get<{ name: string }>("select name from services where id = ? and active = 1", opt(i, "service")) ?? no("Please choose what the visit is about."), day = i["date"];
+  const sv = await db.get<{ id: number; name: string }>("select id, name from services where id = ? and active = 1", opt(i, "service")) ?? no("Please choose what the visit is about."), day = i["date"];
   if (day !== undefined && day !== "" && (!isDate(day) || day < now.date || day > addDays(now.date, 90))) no("Please choose a day in the next three months.");
   if (isDate(day) && s.closed.includes(weekday(day))) no(`We are closed on ${weekday(day)}s. Please choose another day.`);
   const part = i["part"] ? pick(i, "part", PARTS, "Please choose a time of day.") : "", wish = isDate(day) ? `Would like ${weekday(day)} ${dmy(day)}${part ? `, ${part.toLowerCase()}` : ""}` : part ? `Would like a ${part.toLowerCase()}` : "Any day";
   return await db.tx(async (t) => {
     const number = `${mobile.slice(0, 5)} ${mobile.slice(5)}`, old = await t.get<{ id: number }>("select id from leads where mobile = ? and source = 'Website' and status = 'new'", number);
-    if (old) { await t.run("update leads set name = ?, interest = ?, note = ?, next = ?, made = ? where id = ?", name, sv.name, wish, now.date, now.at, old.id); return { say: "Thank you. We have your request", id: old.id }; } // The same words, or anybody could find out whose number has asked us before.
-    const id = await t.run("insert into leads (name, mobile, interest, source, status, next, note, offers, made, by) values (?,?,?,'Website','new',?,?,0,?,null)", name, number, sv.name, now.date, wish, now.at);
+    if (old) { await t.run("update leads set name = ?, interest = ?, note = ?, next = ?, made = ?, service = ?, day = ?, part = ?, tries = 0 where id = ?", name, sv.name, wish, now.date, now.at, sv.id, isDate(day) ? day : null, part, old.id); return { say: "Thank you. We have your request", id: old.id }; } // The same words, or anybody could find out whose number has asked us before.
+    const id = await t.run("insert into leads (name, mobile, interest, source, status, next, note, offers, made, by, service, day, part) values (?,?,?,'Website','new',?,?,0,?,null,?,?,?)", name, number, sv.name, now.date, wish, now.at, sv.id, isDate(day) ? day : null, part);
     await outside(t, now, "lead", `${name} asked for a visit on the website`, null);
     return { say: "Thank you. We have your request", id };
   });

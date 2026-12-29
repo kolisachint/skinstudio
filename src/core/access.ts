@@ -84,6 +84,7 @@ export const seesAllergies = async (c: Ctx, p: { tenant: number | null }): Promi
 export interface ARow extends Row {
   id: number; patient: number; doctor: number; room: number; machine: number | null; service: number; date: string; start: number; mins: number;
   status: string; pack: number | null; invoice: string | null; note: string; by: number | null; walkin: number; began: number | null;
+  why: string; coming: string; wants: string; away: string | null;
 }
 const isTenant = (a: string) => `${a}.doctor in (select id from users where role = 'tenant')`;
 export function visitSql(c: Ctx, a = "a"): string {
@@ -106,27 +107,37 @@ export async function treats(c: Ctx, a: { doctor: number }): Promise<boolean> {
 // ---------- undo, for everyday steps only ----------
 const TABLES = ["appts", "follows", "leads"] as const;
 type Table = (typeof TABLES)[number];
-const snap = async (db: Db, t: Table, id: Id): Promise<string | null> => { const r = await db.get(`select * from ${t} where id = ?`, id); return r ? JSON.stringify(r) : null; };
-/** Runs a change to one row and keeps what is needed to take it back for ten minutes. */
-export async function undoable(c: Ctx, t: Table, id: Id | null, say: string, change: () => Promise<Id | void>): Promise<{ say: string; undo: Id; id: Id }> {
-  const before = id === null ? null : await snap(c.db, t, id);
-  const row = await change() ?? id ?? no("Nothing changed.");
-  const undo = await c.db.run("insert into undos (user, tbl, row, before, after, say, at) values (?, ?, ?, ?, ?, ?, ?)", c.me.id, t, row, before, await snap(c.db, t, row) ?? "", say, c.now.ms);
+const snap = async (db: Db, t: Table | Side["t"], id: Id): Promise<string | null> => { const r = await db.get(`select * from ${t} where id = ?`, id); return r ? JSON.stringify(r) : null; };
+// A step can also add or take away a call, a plan or a request of the same patient. These go back together with it.
+const SIDES = ["follows", "nexts", "asks", "appts"] as const;
+interface Side { t: (typeof SIDES)[number]; id: Id; before: string | null; after: string | null }
+async function sides(db: Db, p: Id | null): Promise<Map<string, string>> {
+  const m = new Map<string, string>();
+  if (p !== null) for (const t of SIDES) for (const r of await db.all(`select * from ${t} where patient = ? order by id`, p)) m.set(`${t} ${r["id"]}`, JSON.stringify(r));
+  return m;
+}
+/** Runs a change to one row and keeps what is needed to take it back for ten minutes. A new row names its patient. */
+export async function undoable(c: Ctx, t: Table, id: Id | null, say: string, change: () => Promise<Id | void>, of: Id | null = null): Promise<{ say: string; undo: Id; id: Id }> {
+  const before = id === null ? null : await snap(c.db, t, id), p = of ?? (before ? ((JSON.parse(before) as Row)["patient"] as Id | null) : null), was = await sides(c.db, p);
+  const row = await change() ?? id ?? no("Nothing changed."), is = await sides(c.db, p);
+  const more = [...new Set([...was.keys(), ...is.keys()])].filter((k) => k !== `${t} ${row}` && was.get(k) !== is.get(k)).map((k): Side => ({ t: k.split(" ")[0] as Side["t"], id: Number(k.split(" ")[1]), before: was.get(k) ?? null, after: is.get(k) ?? null }));
+  const undo = await c.db.run("insert into undos (user, tbl, row, before, after, say, at, more) values (?, ?, ?, ?, ?, ?, ?, ?)", c.me.id, t, row, before, await snap(c.db, t, row) ?? "", say, c.now.ms, JSON.stringify(more));
   return { say, undo, id: row };
 }
 export async function takeBack(c: Ctx, id: Id): Promise<{ say: string }> {
-  const u = await c.db.get<{ tbl: Table; row: number; before: string | null; after: string; say: string; at: number }>("select * from undos where id = ? and user = ?", id, c.me.id) ?? no("There is nothing to undo.");
+  const u = await c.db.get<{ tbl: Table; row: number; before: string | null; after: string; say: string; at: number; more: string }>("select * from undos where id = ? and user = ?", id, c.me.id) ?? no("There is nothing to undo.");
   if (c.now.ms - u.at > 600_000 || !TABLES.includes(u.tbl)) no("It is too late to undo this.");
-  if (await snap(c.db, u.tbl, u.row) !== u.after) no("Someone has changed this since. It was not undone.");
-  {
-    if (u.before === null) await c.db.run(`delete from ${u.tbl} where id = ?`, u.row);
-    else {
-      const old = JSON.parse(u.before) as Row, keys = Object.keys(old).filter((k) => k !== "id");
-      await c.db.run(`update ${u.tbl} set ${keys.map((k) => `${k} = ?`).join(", ")} where id = ?`, ...keys.map((k) => old[k] ?? null), u.row);
-    }
-    await c.db.run("delete from undos where id = ?", id);
-    await log(c, "undo", `Undid: ${u.say}`, null);
+  const more = list<Side>(u.more);
+  for (const s of [{ t: u.tbl, id: u.row, after: u.after }, ...more]) if (await snap(c.db, s.t, s.id) !== s.after) no("Someone has changed this since. It was not undone.");
+  // The row itself comes last, because the others point to it.
+  for (const s of [...more, { t: u.tbl, id: u.row, before: u.before, after: u.after }]) {
+    if (s.before === null) { await c.db.run(`delete from ${s.t} where id = ?`, s.id); continue; }
+    const old = JSON.parse(s.before) as Row, keys = Object.keys(old).filter((k) => s.after === null || k !== "id"), v = keys.map((k) => old[k] ?? null);
+    if (s.after === null) await c.db.run(`insert into ${s.t} (${keys.join(", ")}) values (${keys.map(() => "?").join(",")})`, ...v);
+    else await c.db.run(`update ${s.t} set ${keys.map((k) => `${k} = ?`).join(", ")} where id = ?`, ...v, s.id);
   }
+  await c.db.run("delete from undos where id = ?", id);
+  await log(c, "undo", `Undid: ${u.say}`, null);
   return { say: "Undone" };
 }
 

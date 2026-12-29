@@ -1,6 +1,8 @@
 import { can, type Ctx, doctorName, doctors, door, log, patient, patientSql, type PRow, reads, record, seesAllergies, settings, signature, tenantDoctor, undoable, writes } from "./access";
 import { addDays, date, day, digits, dmy, type Id, type In, inr, int, isDate, list, need, no, opt, pick, plural, str, strs, yes } from "./kit";
-import { cards, STATUS } from "./diary";
+import { cards, services, STATUS } from "./diary";
+import { raise } from "./asks";
+import { type CallKind, call, dropPlan, followUp, type Slip, slip, uncall } from "./flow";
 import { advance, bills } from "./bills";
 import { allergyIn, items } from "./stock";
 import { KIND, member, packs, years } from "./visits";
@@ -15,27 +17,29 @@ async function show(c: Ctx, p: PRow) {
     tenant: p.tenant === null ? null : await doctorName(c.db, p.tenant), writes: writes(c, p), chart,
     allergies: await seesAllergies(c, p) ? list<string>(p.allergies) : [],
     ...(contact ? { mobile: p.mobile, alt: p["alt"] as string, dob: p["dob"] as string | null, address: p["address"] as string, job: p["job"] as string, employer: p["employer"] as string, source: p["source"] as string, referrer: p["referrer"] as string, guardian: p["guardian"] as string, guardianOk: p["guardian_ok"] as string | null, notice: p["notice"] as string | null } : {}),
-    ...(chart ? { history: p["history"] as string, concern: p["concern"] as string } : {}),
+    ...(chart ? { history: p["history"] as string, concern: p["concern"] as string, asked: p["asked"] ? { at: p["asked"] as string, by: p["asked_by"] ? await doctorName(c.db, p["asked_by"] as number) : "" } : null } : {}),
   };
 }
 export interface Moment { key: string; date: string; time: number; kind: "visit" | "bill" | "rx" | "package" | "consent" | "photo"; title: string; detail: string; id: number | string }
 
+const FIRST = "order by case when a.status = 'inroom' then 0 else 1 end, a.start, a.id limit 1";
 export const peopleGets = {
   patients: door("patients", async (c, i) => {
     const q = str(i, "q", 80), d = digits(q), today = c.now.date, off = yes(i, "all") ? "true" : "p.active = 1";
-    const rows = await c.db.all<PRow & { due: number; here: string | null }>(`select * from (select p.*, (select a.status from appts a where a.patient = p.id and a.date = ? and a.status in ('arrived','inroom') limit 1) as here from patients p
+    const rows = await c.db.all<PRow & { due: number; here: string | null; tone: string | null }>(`select * from (select p.*, (select a.status from appts a where a.patient = p.id and a.date = ? and a.status in ('arrived','inroom') ${FIRST}) as here,
+      (select d.tone from appts a join doctors d on d.id = a.doctor where a.patient = p.id and a.date = ? and a.status in ('arrived','inroom') ${FIRST}) as tone from patients p
       where ${patientSql(c)} and ${off} and p.erased is null and (? = '' or lower(p.name) like ? or lower(p.no) like ? or (length(?) > 1 and replace(p.mobile, ' ', '') like ?))) p
-      order by here is null, (' ' || lower(p.name)) not like ?, p.name limit ?`, today, q, `%${q.toLowerCase()}%`, `%${q.toLowerCase()}%`, d, `%${d}%`, `% ${q.toLowerCase()}%`, Math.min(200, opt(i, "limit") ?? 60));
+      order by here is null, (' ' || lower(p.name)) not like ?, p.name limit ?`, today, today, q, `%${q.toLowerCase()}%`, `%${q.toLowerCase()}%`, d, `%${d}%`, `% ${q.toLowerCase()}%`, Math.min(200, opt(i, "limit") ?? 60));
     const money = can(c, "money"), dues = money ? new Map((await bills(c, "due > 0")).reduce((m, b) => m.set(b.patient, (m.get(b.patient) ?? 0) + b.due), new Map<number, number>())) : new Map<number, number>();
     const n = (await c.db.get<{ n: number }>(`select count(*) n from patients p where ${patientSql(c)} and p.active = 1 and p.erased is null`))?.n ?? 0;
-    return { n, list: await Promise.all(rows.map(async (p) => ({ id: p.id, no: p.no, name: p.name, mobile: p.mobile, concern: await reads(c, p) ? (p["concern"] as string) : "", active: p.active === 1, tenant: p.tenant !== null && c.me.role !== "tenant", here: p.here, due: dues.get(p.id) ?? 0, flag: await seesAllergies(c, p) && p.allergies !== "[]" }))) };
+    return { n, list: await Promise.all(rows.map(async (p) => ({ id: p.id, no: p.no, name: p.name, mobile: p.mobile, concern: await reads(c, p) ? (p["concern"] as string) : "", active: p.active === 1, tenant: p.tenant !== null && c.me.role !== "tenant", here: p.here, tone: p.tone ?? "", due: dues.get(p.id) ?? 0, flag: await seesAllergies(c, p) && p.allergies !== "[]" }))) };
   }),
   patient: door("patients", async (c, i) => {
     const p = await patient(c, int(i, "id")), v = await show(c, p), money = can(c, "money"), m: Moment[] = [];
     for (const a of await cards(c, "a.patient = ?", p.id)) {
       const row = v.chart ? await c.db.get<{ note: string; by: number | null; skin: string | null; adverse: string | null; area: string | null }>("select a.note, a.by, t.skin, t.adverse, t.area from appts a left join treatments t on t.appt = a.id where a.id = ?", a.id) : undefined;
       const said = row && a.status === "done" ? [row.area, row.skin, row.adverse, row.note, row.by && row.by !== a.doctor ? `Recorded by ${(await c.db.get<{ name: string }>("select name from users where id = ?", row.by))?.name}` : ""] : [p.tenant !== null && c.me.role === "owner" && a.status === "done" && !v.chart ? "Notes stay with the tenant doctor" : ""];
-      m.push({ key: `a${a.id}`, id: a.id, date: a.date, time: a.start, kind: "visit", title: a.what, detail: [STATUS[a.status], a.short, ...said].filter(Boolean).join(". ") });
+      m.push({ key: `a${a.id}`, id: a.id, date: a.date, time: a.start, kind: "visit", title: a.what, detail: [STATUS[a.status], a.short, a.why, ...said].filter(Boolean).join(". ") });
     }
     if (v.chart) {
       for (const x of await c.db.all<{ id: number; at: string; lines: string; version: number; replaced: number | null; doctor: number }>("select * from rx where patient = ?", p.id)) m.push({ key: `x${x.id}`, id: x.id, date: x.at.slice(0, 10), time: hm(x.at), kind: "rx", title: `Prescription${x.version > 1 ? `, version ${x.version}` : ""}${x.replaced ? " (replaced)" : ""}`, detail: `${list<{ name: string }>(x.lines).map((l) => l.name).join(", ")}. ${await doctorName(c.db, x.doctor)}` });
@@ -72,9 +76,9 @@ export const peopleGets = {
       visit: (await cards(c, "a.patient = ? and a.date = ? and a.status in ('arrived','inroom','done') and a.doctor = ?", p.id, c.now.date, c.me.id))[0]?.id ?? null,
     };
   }),
-  calls: door("follow", async (c) => await c.db.all<{ id: number; patient: number; name: string; mobile: string; why: string; date: string }>(`select f.id, f.patient, p.name, p.mobile, f.why, f.date from follows f join patients p on p.id = f.patient where f.done is null and f.date <= ? and p.active = 1 and ${patientSql(c)} order by f.date, f.id`, c.now.date)),
+  calls: door("follow", async (c) => await c.db.all<{ id: number; patient: number; name: string; mobile: string; why: string; date: string; kind: CallKind; ref: string }>(`select f.id, f.patient, p.name, p.mobile, f.why, f.date, f.kind, f.ref from follows f join patients p on p.id = f.patient where f.done is null and f.date <= ? and p.active = 1 and ${patientSql(c)} order by f.date, f.id`, c.now.date).then((l) => Promise.all(l.map(async (f) => ({ ...f, ...await nextStep(c, f) }))))),
   leads: door("leads", async (c) => ({
-    list: (await c.db.all<Lead & Record<string, never>>("select l.*, p.name as person from leads l left join patients p on p.id = l.patient order by l.status in ('converted','lost'), l.next is null, l.next, l.id desc limit 400")).map((l) => ({ ...l, offers: l["offers"] === 1, late: Boolean(l.next && l.next <= c.now.date && !["converted", "lost"].includes(l.status)) })),
+    list: (await c.db.all<Lead & { knownId: number | null; knownName: string | null } & Record<string, never>>("select l.*, p.name as person, k.id as knownId, k.name as knownName from leads l left join patients p on p.id = l.patient left join patients k on k.id = (select min(o.id) from patients o where replace(o.mobile, ' ', '') = replace(l.mobile, ' ', '') and lower(o.name) = lower(l.name) and o.erased is null and o.tenant is null) order by l.status in ('converted','lost'), l.next is null, l.next, l.id desc limit 400")).map(({ knownId, knownName, ...l }) => ({ ...l, known: knownId !== null ? { id: knownId, name: knownName ?? "" } : null, offers: l["offers"] === 1, late: Boolean(l.next && l.next <= c.now.date && !["converted", "lost"].includes(l.status)) })),
     messages: (await c.db.all<{ id: number; name: string; body: string; promo: number }>("select * from messages order by name")).map((m) => ({ ...m, promo: m.promo === 1 })),
   })),
   /** People a message can go to. Offers go only to those who agreed. */
@@ -86,7 +90,14 @@ export const peopleGets = {
     ];
   }),
 };
-interface Lead { id: number; name: string; mobile: string; interest: string; source: string; status: string; next: string | null; note: string; patient: number | null; person: string | null; made: string }
+/** What a call leads to: a booking, a prescription or a bill, with the number that the next screen needs. */
+async function nextStep(c: Ctx, f: { patient: number; kind: CallKind; ref: string }): Promise<{ todo: "book" | "rx" | "bill" | "none"; plan: Slip | null; appt: Id | null; rx: Id | null; bill: string | null }> {
+  const none = { todo: "none" as const, plan: null, appt: null, rx: null, bill: null }, n = /^\d+$/.test(f.ref) ? Number(f.ref) : null;
+  if (["book", "missed", "move", "cancelled", "pack"].includes(f.kind)) return { ...none, todo: "book", plan: f.kind === "book" && n && (can(c, "desk") || can(c, "clinical")) ? await slip(c.db, n) : null, appt: ["missed", "move", "cancelled"].includes(f.kind) ? n : null };
+  if (f.kind === "rx" && n) return { ...none, todo: "rx", rx: n };
+  return f.kind === "due" && f.ref && can(c, "money") ? { ...none, todo: "bill", bill: f.ref } : none;
+}
+export interface Lead { id: number; name: string; mobile: string; interest: string; source: string; status: string; next: string | null; note: string; patient: number | null; person: string | null; made: string; service: number | null; day: string | null; part: string; tries: number }
 const hm = (at: string) => Number(at.slice(11, 13)) * 60 + Number(at.slice(14, 16));
 interface RxRow { id: number; patient: number; doctor: number; at: string; root: number | null; version: number; replaced: number | null; complaint: string; diagnosis: string; notes: string; advice: string; follow: string | null; lines: string; checked: string }
 export interface RxLine { type: "homeo" | "product"; item: number | null; name: string; potency: string; form: string; dose: string; often: string; days: string }
@@ -166,7 +177,21 @@ export const peopleActs = {
     const follow = isDate(i["follow"]) && i["follow"] > c.now.date ? i["follow"] : null, appt = (await cards(c, "a.patient = ? and a.date = ? and a.doctor = ? and a.status in ('arrived','inroom','done')", p.id, c.now.date, c.me.id))[0]?.id ?? null;
     const id = await c.db.run("insert into rx (patient, doctor, appt, at, root, version, complaint, diagnosis, notes, advice, follow, lines, checked) values (?,?,?,?,?,?,?,?,?,?,?,?,?)", p.id, c.me.id, appt, c.now.at, old ? (old.root ?? old.id) : null, old ? old.version + 1 : 1, str(i, "complaint", 1000), str(i, "diagnosis", 500), str(i, "notes", 2000), str(i, "advice", 2000), follow, JSON.stringify(lines), warn.join(" "));
     if (old) await c.db.run("update rx set replaced = ? where id = ?", id, old.id);
-    if (follow) await c.db.run("insert into follows (patient, why, date) values (?, ?, ?)", p.id, "Follow-up visit is due. Book it", addDays(follow, -2) > c.now.date ? addDays(follow, -2) : follow);
+    const root = old ? (old.root ?? old.id) : id;
+    let again = false;
+    // A corrected prescription replaces the follow-up of the one before, unless that visit is booked for the same day.
+    if (old) {
+      await uncall(c.db, "book", `rx-${root}`); await uncall(c.db, "rx", String(old.id));
+      const was = old.follow ? await c.db.get<{ id: number; status: string }>("select n.id, n.status from nexts n join services s on s.id = n.service where n.patient = ? and n.by = ? and n.date = ? and s.treatment = 0 and n.status <> 'dropped' order by n.id desc", p.id, c.me.id, old.follow) : undefined;
+      if (was?.status === "open") await dropPlan(c.db, was.id);
+      again = was?.status === "booked" && old.follow === follow;
+      if (p.tenant === null) await call(c.db, p.id, "rx", "Has a corrected prescription", c.now.date, String(id));
+    }
+    if (follow && !again) {
+      const all = await services(c.db), mine = appt ? await c.db.get<{ service: number }>("select service from appts where id = ?", appt) : undefined, sv = all.find((s) => s.id === mine?.service && !s.treatment) ?? all.find((s) => s.active && !s.treatment && me.does.includes(s.id));
+      if (sv) await followUp(c, { patient: p.id, appt, service: sv.id, sessions: 1, date: follow, today: false }, "Follow-up visit is due. Book it", `rx-${root}`, true);
+      else await call(c.db, p.id, "book", "Follow-up visit is due. Book it", addDays(follow, -2) > c.now.date ? addDays(follow, -2) : follow, `rx-${root}`);
+    }
     await log(c, "rx", `${old ? `Corrected a prescription for ${p.name}, version ${old.version + 1}` : `Finalised a prescription for ${p.name}`}${warn.length ? ", allergy checked" : ""}`, p.id);
     return { say: `The prescription for ${p.name} is final and locked`, id };
   }),
@@ -179,13 +204,22 @@ export const peopleActs = {
   }),
   "template.drop": door("rx", async (c, i) => { await c.db.run("delete from rx_templates where id = ? and doctor = ?", int(i, "id"), c.me.id); return { say: "The template is gone" }; }),
   "call.done": door("follow", async (c, i) => {
-    const f = await c.db.get<{ id: number; patient: number; why: string; done: string | null }>("select * from follows where id = ?", int(i, "id")) ?? no("That call was not found.", 404), p = await patient(c, f.patient);
+    const f = await c.db.get<{ id: number; patient: number; why: string; done: string | null; kind: CallKind; ref: string }>("select * from follows where id = ?", int(i, "id")) ?? no("That call was not found.", 404), p = await patient(c, f.patient);
     if (f.done) no("This call is done already.");
-    return await undoable(c, "follows", f.id, `Call to ${p.name} is done`, async () => { await c.db.run("update follows set done = ?, by = ? where id = ?", c.now.at, c.me.id, f.id); await log(c, "call", `Called ${p.name}: ${f.why}`, p.id); });
+    const result = i["result"] ? pick(i, "result", ["fine", "book", "problem", "none"], "Choose how the call ended.") : "", note = result === "problem" ? need(i, "note", "Write what the problem is.", 3).slice(0, 1000) : str(i, "note", 1000);
+    // The doctor who saw this patient last hears about a problem. Nobody asks themself.
+    const last = result === "problem" ? await c.db.get<{ id: number; doctor: number }>("select a.id, a.doctor from appts a join users u on u.id = a.doctor where a.patient = ? and a.status = 'done' and u.active = 1 order by a.date desc, a.start desc, a.id desc", p.id) : undefined, to = p.tenant ?? last?.doctor ?? null;
+    const say = result === "problem" ? (to === c.me.id ? `The problem of ${p.name} is written down` : `${to ? await doctorName(c.db, to) : "The owner"} hears about the problem of ${p.name}`) : `Call to ${p.name} is done`;
+    return await undoable(c, "follows", f.id, say, async () => {
+      await c.db.run("update follows set done = ?, by = ?, result = ?, note = ? where id = ?", c.now.at, c.me.id, result, note, f.id);
+      if (f.kind === "move" && result !== "none" && f.ref) await c.db.run("update appts set wants = '' where id = ?", Number(f.ref));
+      if (result === "problem" && to !== c.me.id) await raise(c.db, c.now, { kind: "problem", by: c.me.id, ...(to ? { to } : { role: "owner" }), say: note, patient: p.id, appt: last?.id ?? null, ref: String(f.id) });
+      await log(c, "call", `Called ${p.name}: ${f.why}`, p.id);
+    });
   }),
   "call.add": door("follow", async (c, i) => {
     const p = await patient(c, int(i, "patient", "Choose a patient.")), on = date(i, "date");
-    await c.db.run("insert into follows (patient, why, date) values (?,?,?)", p.id, need(i, "why", "Write what to call about.", 3), on);
+    await c.db.run("insert into follows (patient, why, date, kind) values (?,?,?,'own')", p.id, need(i, "why", "Write what to call about.", 3), on);
     return { say: `${p.name} is on the call list for ${dmy(on)}` };
   }),
   "lead.save": door("leads", async (c, i) => {
@@ -204,12 +238,18 @@ export const peopleActs = {
   "lead.convert": door("leads", async (c, i) => {
     const l = await lead(c, i);
     if (l.patient) no("This person is a patient already.");
-    const same = await c.db.get<{ id: number; name: string }>("select id, name from patients where replace(mobile, ' ', '') = ? and lower(name) = ?", digits(l.mobile), l.name.toLowerCase());
-    const r = same ?? await addPatient(c, { ...i, name: l.name, mobile: l.mobile, source: l.source }, null);
-    await c.db.run("update leads set status = 'converted', patient = ?, next = null where id = ?", r.id, l.id);
-    await log(c, "lead", `${l.name} became a patient`, r.id);
+    const r = await become(c, l, i, null);
     return { say: `${l.name} is a patient now`, id: r.id };
   }),
 };
-async function lead(c: Ctx, i: In): Promise<Lead> { return await c.db.get<Lead & Record<string, never>>("select l.*, null as person from leads l where id = ?", int(i, "id")) ?? no("That enquiry was not found.", 404); }
+/** Closes an enquiry with the patient it became: the file that is there already, or a new one. A tenant doctor's patients are a practice of their own. */
+export async function become(c: Ctx, l: Lead, i: In, tenant: number | null): Promise<{ id: Id; name: string }> {
+  const same = await c.db.get<{ id: number; name: string }>("select id, name from patients where replace(mobile, ' ', '') = ? and lower(name) = ? and erased is null and tenant is not distinct from ? order by id", digits(l.mobile), l.name.toLowerCase(), tenant);
+  const r = same ?? await addPatient(c, { ...i, name: l.name, mobile: l.mobile, source: l.source }, tenant);
+  await c.db.run("update leads set status = 'converted', patient = ?, next = null where id = ?", r.id, l.id);
+  if (tenant === null) await c.db.run("update referrals set patient = ? where patient is null and name = ? and mobile = ?", r.id, l.name, l.mobile);
+  await log(c, "lead", `${l.name} became a patient`, r.id);
+  return r;
+}
+export async function lead(c: Ctx, i: In): Promise<Lead> { return await c.db.get<Lead & Record<string, never>>("select l.*, null as person from leads l where id = ?", int(i, "id")) ?? no("That enquiry was not found.", 404); }
 export { day, plural };
