@@ -1,11 +1,14 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { brotliCompressSync, constants } from "node:zlib";
 import { type Ctx, log, put, type Role, settings, type User } from "../core/access";
 import { act, get } from "../core/api";
 import { type In, No, no, type Now, nowAt, str } from "../core/kit";
+import { openLink, useLink, webRequest } from "../core/links";
 import { crypt } from "../core/office";
 import { base, demo, DEMO_LOGINS, DEMO_PASSWORD, demoShift } from "../core/seed";
+import { type Site } from "./site";
 import { backup, BadBackup, existsSync, openStore, type Store, unpack, wipe } from "./store";
 
 // Logins, sessions, live updates and backups. Every request for data passes `signed` first.
@@ -13,7 +16,7 @@ import { backup, BadBackup, existsSync, openStore, type Store, unpack, wipe } fr
 crypt.hash = (p) => Bun.password.hashSync(p, { algorithm: "argon2id", memoryCost: 19_456, timeCost: 2 });
 crypt.same = (p, h) => { try { return Bun.password.verifySync(p, h); } catch { return false; } };
 
-export interface Options { dir: string; demo: boolean; page?: string; clock?: () => number; trustProxy?: boolean }
+export interface Options { dir: string; demo: boolean; page?: string; site?: Site | null; clock?: () => number; trustProxy?: boolean }
 const DAY = 86_400_000, WINDOW = 15 * 60_000, LONGEST = 12 * 3_600_000, KEEP = 14;
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
@@ -129,12 +132,13 @@ export async function createApp(o: Options) {
   // ---------- requests ----------
   const HEAD = { "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "x-frame-options": "DENY" };
   const json = (v: unknown, status = 200, more: Record<string, string> = {}) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json; charset=utf-8", ...HEAD, ...more } });
-  const page = o.page ?? "<!DOCTYPE html><title>The Skin Studio</title>", zipped = Bun.gzipSync(page), tag = `"${sha(page).slice(0, 24)}"`;
+  const page = o.page ?? "<!DOCTYPE html><title>The Skin Studio</title>", zipped = Bun.gzipSync(page), small = brotliCompressSync(page, { params: { [constants.BROTLI_PARAM_QUALITY]: 9 } }), tag = `"${sha(page).slice(0, 24)}"`;
   const script = /<script type="module">([\s\S]*?)<\/script>/.exec(page)?.[1] ?? "";
   const CSP = `default-src 'none'; script-src 'sha256-${createHash("sha256").update(script).digest("base64")}'; style-src 'unsafe-inline'; font-src data:; img-src data: blob:; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'`;
   function home(r: Request): Response {
     const h: Record<string, string> = { ...HEAD, "cache-control": "no-cache", etag: tag, "content-type": "text/html; charset=utf-8", "content-security-policy": CSP, "permissions-policy": "camera=(self), microphone=(), geolocation=()", "strict-transport-security": "max-age=31536000", vary: "accept-encoding" };
     if (r.headers.get("if-none-match") === tag) return new Response(null, { status: 304, headers: h });
+    if (/\bbr\b/.test(r.headers.get("accept-encoding") ?? "")) return new Response(small as Uint8Array<ArrayBuffer>, { headers: { ...h, "content-encoding": "br" } });
     return /\bgzip\b/.test(r.headers.get("accept-encoding") ?? "") ? new Response(zipped, { headers: { ...h, "content-encoding": "gzip" } }) : new Response(page, { headers: h });
   }
   async function events(r: Request): Promise<Response> {
@@ -165,7 +169,8 @@ export async function createApp(o: Options) {
   async function route(r: Request, ip: string): Promise<Response> {
     const { pathname, origin } = new URL(r.url);
     if (r.method === "GET") {
-      if (pathname === "/") return home(r);
+      // With a website, it stands at the front and the app moves to /app. Without one, the app answers at both.
+      if (pathname === "/app" || pathname === "/app/" || (pathname === "/" && !o.site)) return home(r);
       if (pathname === "/healthz") return await db.get("select 1") ? new Response("ok") : new Response("no", { status: 503 });
       if (pathname === "/api/events") return await events(r);
       if (pathname.startsWith("/api/backup/")) {
@@ -173,7 +178,7 @@ export async function createApp(o: Options) {
         await log(c, "backup", "Downloaded a backup");
         return new Response(Bun.file(join(vault, b.file)), { headers: { ...HEAD, "content-type": "application/octet-stream", "content-disposition": `attachment; filename="${b.file}"` } });
       }
-      return no("That page was not found.", 404);
+      return o.site?.(r, pathname) ?? no("That page was not found.", 404);
     }
     if (r.method !== "POST" || !pathname.startsWith("/api/")) return no("That page was not found.", 404);
     // Only our own page may call. Another site cannot set this header or fake where it comes from.
@@ -186,6 +191,16 @@ export async function createApp(o: Options) {
       return json({ me, setup: !users, clinic: (await settings(db)).clinic, demo: o.demo ? { logins: DEMO_LOGINS.map(([l, name]) => ({ login: l, name })), password: DEMO_PASSWORD } : null });
     }
     if (pathname === "/api/login") return await login(r, await body(r, 2000), ip);
+    if (pathname.startsWith("/api/web/")) {
+      // Open to everyone, so each address gets only so many calls in 15 minutes.
+      const what = pathname.slice(9), k = `web ${what === "request" ? "ask" : "link"} ${ip}`, most = what === "request" ? 8 : 30, t = clock();
+      await db.run("delete from tries where at < ?", t - WINDOW);
+      if (((await db.get<{ n: number }>("select count(*) n from tries where login = ?", k))?.n ?? 0) >= most) no("Too many tries from here. Please wait 15 minutes, or call us.", 403);
+      await db.run("insert into tries (login, at) values (?, ?)", k, t);
+      const i = await body(r, 4000), out = what === "request" ? { say: (await webRequest(db, now(), i)).say } : what === "open" ? await openLink(db, now(), i) : what === "do" ? await useLink(db, now(), i) : no("That page was not found.", 404);
+      changed();
+      return json(what === "request" ? { say: (out as { say: string }).say } : out);
+    }
     if (pathname === "/api/logout") { const h = sha(cookie(r)); await db.run("delete from sessions where hash = ?", h); for (const l of live) if (l.hash === h) l.end(); return json({ ok: true }, 200, { "set-cookie": setCookie(r, "", 0) }); }
     if (pathname === "/api/setup") {
       const i = await body(r, 4000);

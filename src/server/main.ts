@@ -1,9 +1,10 @@
 import page from "./web.gen.html" with { type: "text" };
 import { createApp } from "./app";
+import { openSite } from "./site";
 
-// Starts the clinic. DEMO=1 opens the demo with made-up people. Data goes to DATA_DIR.
+// Starts the clinic. DEMO=1 opens the demo with made-up people. Data goes to DATA_DIR. The website comes from SITE_DIR.
 const demo = process.env["DEMO"] === "1", trustProxy = process.env["TRUST_PROXY"] === "1";
-const app = await createApp({ dir: process.env["DATA_DIR"] ?? "data", demo, page: String(page), trustProxy });
+const app = await createApp({ dir: process.env["DATA_DIR"] ?? "data", demo, page: String(page), site: openSite(process.env["SITE_DIR"] ?? "dist/site"), trustProxy });
 const server = Bun.serve({
   port: Number(process.env["PORT"] ?? 4180), hostname: process.env["HOST"] ?? "0.0.0.0", maxRequestBodySize: 4 * 1024 ** 3, idleTimeout: 60,
   fetch(r, s) {

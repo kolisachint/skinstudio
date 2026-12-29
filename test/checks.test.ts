@@ -57,7 +57,7 @@ test("4. Two bookings cannot overlap for the same doctor, room or machine", asyn
   expect((await at({})).say).toBe("Dr. Rohan is with Aarti Pawar until 11:45 AM.");
   // A second doctor who may do lasers, to reach the room and the machine.
   const me = (await owner.get("team")).find((x) => x.id === 1);
-  await owner.do("user.save", { id: 1, name: me?.name, login: "owner", role: "owner", short: "Dr. Ananya", qual: "BHMS", reg: "DEMO-H-101", system: "homeopathy", does: [1, 2, 3, 4], off: ["Sunday"], start: 600, stop: 1140, tone: "coral" });
+  await owner.do("user.save", { id: 1, name: me?.name, login: "owner", role: "owner", short: "Dr. Ananya", qual: "BHMS", reg: "SAMPLE-0001", system: "homeopathy", does: [1, 2, 3, 4], off: ["Sunday"], start: 600, stop: 1140, tone: "coral" });
   expect((await at({ doctor: 1, service: LHR })).say).toBe("The Diode laser is in use for Aarti Pawar until 11:45 AM.");
   expect((await at({ doctor: 1, service: 4 })).say).toBe("The laser room has Aarti Pawar until 11:45 AM.");
   expect((await at({ doctor: 1, service: 1, patient: 1 })).say).toContain("already has a visit");

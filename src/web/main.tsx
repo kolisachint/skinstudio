@@ -12,6 +12,7 @@ import { Block, Book, River, Visit } from "./diary";
 import { AddPhoto, Compare, Consent, Notice, PatientForm, People, Person, Rx, RxView, Session } from "./people";
 import { Advance, BillPanel, Join, PackPanel, PackSell, Sell, Till } from "./money";
 import { ItemEdit, ItemPanel, Shelf, StockIn } from "./stock";
+import { Links } from "./links";
 import { CallPanel, Convert, Expense, LeadPanel, Message, More, Refer, SendMany } from "./more";
 import { MemberPlanPanel, PlanPanel, ServicePanel, TemplatePanel, TextPanel, UserPanel } from "./admin";
 
@@ -27,9 +28,17 @@ function Root() {
   if (!s) return <div className="sign"><p className="hush" role="status">{lost || "One moment…"}</p></div>;
   return s.me ? <Shell leave={(say) => { forget(); replay(); setWhy(say); setS({ ...s, me: false }); ask(); }} /> : <Door key={why} s={s} why={why} done={() => { forget(); replay(); setWhy(""); ask(); }} />;
 }
+/** An address can name one thing: #visit-12, #patient-3, #bill-INV-0201, #enquiry-7 or #enquiry-latest. It opens after signing in. */
+function named(at: string): { view: string; panel: Panel | null } {
+  const [, kind, id = ""] = /^(visit|patient|bill|enquiry)-([\w-]+)$/.exec(at) ?? [], n = Number(id);
+  if (kind === "bill") return { view: "money", panel: { kind: "bill", id } };
+  if (kind === "enquiry") return { view: "more/leads", panel: id === "latest" ? { kind: "lead", id: -1 } : n ? { kind: "lead", id: n } : null };
+  if (kind && n) return { view: kind === "visit" ? "floor" : "people", panel: kind === "visit" ? { kind: "visit", id: n } : { kind: "person", id: n } };
+  return { view: at, panel: null };
+}
 const hash = () => { try { return location.hash.slice(1) || "floor"; } catch { return "floor"; } };
 function Shell({ leave }: { leave: (why: string) => void }) {
-  const [me, setMe] = useState<Me | null>(null), [version, setVersion] = useState(0), [view, setView] = useState(hash), [panel, setPanel] = useState<Panel | null>(null), [note, setNote] = useState<Note | null>(null), [off, setOff] = useState(false), count = useRef(0);
+  const [me, setMe] = useState<Me | null>(null), [version, setVersion] = useState(0), [start] = useState(() => named(hash())), [view, setView] = useState(start.view), [panel, setPanel] = useState<Panel | null>(start.panel), [note, setNote] = useState<Note | null>(null), [off, setOff] = useState(false), count = useRef(0);
   const refresh = useCallback(() => setVersion((n) => n + 1), []), out = useRef(leave);
   out.current = leave;
   useEffect(() => { line.send("/api/get", { name: "me" }, { quiet: version > 0 }).then((v) => { setMe(v as Me); setOff(false); }, (e: Refused) => (e.code === 401 ? out.current(e.message === "Sign in first." ? "" : e.message) : setOff(true))); }, [version]);
@@ -39,7 +48,7 @@ function Shell({ leave }: { leave: (why: string) => void }) {
     // Someone who types a long note is using the app too, so tell the server.
     let used = false;
     const touch = () => { used = true; };
-    const t = setInterval(() => { if (used) { used = false; line.send("/api/get", { name: "home" }).catch(() => {}); } if (document.visibilityState === "visible") refresh(); }, 60_000), back = () => document.visibilityState === "visible" && refresh(), move = () => { setView(hash()); setPanel(null); };
+    const t = setInterval(() => { if (used) { used = false; line.send("/api/get", { name: "home" }).catch(() => {}); } if (document.visibilityState === "visible") refresh(); }, 60_000), back = () => document.visibilityState === "visible" && refresh(), move = () => { const to = named(hash()); setView(to.view); setPanel(to.panel); };
     document.addEventListener("visibilitychange", back); window.addEventListener("hashchange", move);
     for (const e of ["pointerdown", "keydown"]) document.addEventListener(e, touch, { passive: true, capture: true });
     return () => { for (const e of ["pointerdown", "keydown"]) document.removeEventListener(e, touch, { capture: true }); clearInterval(t); document.removeEventListener("visibilitychange", back); window.removeEventListener("hashchange", move); };
@@ -127,6 +136,7 @@ function Inside({ p }: { p: Panel }) {
     case "memberplan": return <MemberPlanPanel id={p.id} />;
     case "text": return <TextPanel id={p.id} />;
     case "template": return <TemplatePanel id={p.id} />;
+    case "link": return <Links from={p} />;
     case "you": return <You />;
     case "notice": return <Notice />;
   }

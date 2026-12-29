@@ -32,7 +32,7 @@ export const DEFAULTS = {
   clinic: "The Skin Studio", address: "", phone: "", gstin: "",
   open: 600, close: 1140, closed: ["Sunday"] as string[],
   idle: 15, staffDiscount: 5, gstIncluded: true, rxDays: 90, recordYears: 3,
-  sources: ["Walk-in", "BNI", "Existing client", "IT camp", "WhatsApp", "Social media", "Google", "Tenant doctor", "Other"] as string[],
+  sources: ["Walk-in", "BNI", "Existing client", "IT camp", "WhatsApp", "Social media", "Google", "Website", "Tenant doctor", "Other"] as string[],
   expenseKinds: ["Rent", "Salaries", "Electricity", "Supplies", "Machine service", "Marketing", "Medical waste", "Other"] as string[],
   // The owner's decisions from docs/RULES.md. Each starts as the prototype had it.
   crossFinish: false, ownerTenantNotes: false, receptionAllergies: false, homeoPacks: false, referralOffers: false,

@@ -16,7 +16,7 @@ export function Door({ s, why, done }: { s: State; why: string; done: () => void
     <div className="sign"><motion.section className="signin" initial={{ y: 30, opacity: 0 }} animate={{ y: 0, opacity: 1 }}>
       <h1 className="brand">{s.clinic}</h1>
       {say && <p className="warn" role="alert">{say}</p>}
-      {s.demo && <><p><b className="demoword">DEMO DATA</b> Every person, number and price is invented. Choose who you want to be.{line.local && " Everything stays inside this page, and a reload starts again."}</p>
+      {s.demo && <><p><b className="demoword">DEMO DATA</b> Every person, number and price is invented. Choose who you want to be.{line.local && " Everything stays in this browser."}</p>
         <div className="picks">{s.demo.logins.map((u, i) => <motion.button key={u.login} disabled={busy} initial={{ x: -20, opacity: 0 }} animate={{ x: 0, opacity: 1 }} transition={{ delay: i * 0.05 }} onClick={() => enter(u.login, s.demo?.password ?? "")}><span className={`face tone-${["coral", "aqua", "sand", "leaf", "pink"][i]}`}>{initials(u.name)}</span><b>{ROLE[u.login as Role]}</b><span>{u.name}</span></motion.button>)}</div></>}
       {!s.demo && <Form busy={busy} go="Sign in" send={() => enter(login, password)}><Field label="Login name" value={login} set={setLogin} autoComplete="username" autoFocus /><Field label="Password" type="password" value={password} set={setPass} autoComplete="current-password" /></Form>}
     </motion.section></div>

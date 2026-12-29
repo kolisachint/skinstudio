@@ -53,7 +53,7 @@ export const peopleGets = {
       packs: c.me.role === "tenant" ? [] : await packs(c.db, p.id), member: mem ? { name: mem.name, to: mem.paid_to } : null,
       bills: mine, due: mine.reduce((t, b) => t + b.due, 0), advance: money ? await advance(c, p.id) : 0,
       calls: await c.db.all<{ id: number; why: string; date: string }>("select id, why, date from follows where patient = ? and done is null order by date", p.id),
-      log: can(c, "owner") ? await c.db.all<{ id: number; at: string; who: string; what: string }>("select a.id, a.at, coalesce(u.name, 'The app') as who, a.what from audit a left join users u on u.id = a.who where a.patient = ? order by a.id desc limit 12", p.id) : [],
+      log: can(c, "owner") ? await c.db.all<{ id: number; at: string; who: string; what: string }>("select a.id, a.at, coalesce(u.name, 'Outside the clinic') as who, a.what from audit a left join users u on u.id = a.who where a.patient = ? order by a.id desc limit 12", p.id) : [],
     };
   }),
   rx: door("rx", async (c, i) => {

@@ -110,9 +110,10 @@ create table if not exists moves (
 ) strict;
 create index if not exists moves_item on moves (item);
 
+-- `by` is empty when the person wrote through the website.
 create table if not exists leads (
   id integer primary key, name text not null, mobile text not null, interest text not null default '', source text not null, status text not null check (status in ('new','contacted','booked','visited','converted','lost')),
-  next text, note text not null default '', offers integer not null default 0, patient integer references patients, made text not null, by integer not null references users
+  next text, note text not null default '', offers integer not null default 0, patient integer references patients, made text not null, by integer references users
 ) strict;
 create table if not exists follows (id integer primary key, patient integer not null references patients, why text not null, date text not null, done text, by integer references users) strict;
 create index if not exists follows_date on follows (date);
@@ -143,3 +144,9 @@ create trigger if not exists payments_keep before delete on payments begin selec
 create trigger if not exists rx_fixed before update of lines, advice, diagnosis, complaint, notes, follow, doctor, patient on rx begin select raise(abort, 'A final prescription is locked'); end;
 create table if not exists undos (id integer primary key, user integer not null references users, tbl text not null, row integer not null, before text, after text not null, say text not null, at integer not null) strict;
 create table if not exists backups (id integer primary key, at text not null, file text not null, bytes integer not null, how text not null, tested text) strict;
+-- A private link for one thing of one patient. Only a print of the key and of the code is kept, so nobody can read a working link out of the database.
+create table if not exists links (
+  id integer primary key, hash text not null unique, code text not null, patient integer not null references patients, kind text not null check (kind in ('visit','bill','rx','consent')), ref text not null,
+  made text not null, by integer not null references users, ends text not null, tries integer not null default 0, opened text, closed text
+) strict;
+create index if not exists links_patient on links (patient);

@@ -51,6 +51,7 @@ export function Person({ id }: { id: number }) {
         <div className="two">{can("book") && p.active && <Open to={{ kind: "book", who: id }}>Book a visit</Open>}{can("money") && bill && <Open to={{ kind: "bill", id: bill.id }}>Take {inr(bill.due)}</Open>}</div>
         {can("money") && !p.tenant && p.active && <div className="two"><Open to={{ kind: "sell", who: id }}>New bill</Open><Open to={{ kind: "packsell", who: id }}>Sell a package</Open></div>}
         {can("edit") && <div className="two"><Open to={{ kind: "edit", id }}>Edit details</Open>{can("leads") && p.mobile && <Open to={{ kind: "message", patient: id, name: p.name, mobile: p.mobile }}>Message</Open>}</div>}
+        {can("edit") && p.active && <Open to={{ kind: "link", patient: id, name: p.name, mobile: p.mobile ?? "" }}>Send a private link</Open>}
       </div>
       {p.due > 0 && <p className="due">{inr(p.due)} due in all</p>}
       {p.advance > 0 && <button className="row" onClick={() => open({ kind: "advance", patient: id })}><span><b>{inr(p.advance)} paid in advance</b><span>Use it on the next bill</span></span></button>}

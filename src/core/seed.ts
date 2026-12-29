@@ -1,24 +1,23 @@
 import { type Ctx, put } from "./access";
 import { addDays, addMonth, type Db, type Now, nowAt, weekday } from "./kit";
 import { overlaps } from "./diary";
+import { makeLink } from "./links";
+import { clinic, doctors, machines, rooms, staff } from "../content/clinic";
+import { products } from "../content/products";
+import { plain } from "../content/sample";
+import { treatments } from "../content/treatments";
 
 // Two ways to start: an empty clinic with its lists, or the demo. Every person, number and price in the demo is invented.
+// Treatments, doctors, rooms and products come from src/content, the same files the website is built from.
 
 export const DEMO_PASSWORD = "skin-studio-demo";
-export const DEMO_LOGINS = [["owner", "Dr. Ananya Deshmukh"], ["doctor", "Dr. Rohan Kulkarni"], ["reception", "Kavita Sawant"], ["staff", "Suresh Patil"], ["tenant", "Dr. Meera Joshi"]] as const;
+const DOCTORS = doctors.map(plain), login = (l: string) => [l, DOCTORS.find((d) => d.login === l)?.name ?? staff.find((x) => x.login === l)?.name ?? ""] as const;
+export const DEMO_LOGINS = [login("owner"), login("doctor"), login("reception"), login("staff"), login("tenant")];
 const CONSULT = 1, HOMEO = 2, LHR = 3, YAG = 4, HYDRA = 5, HIFU = 6, PRP = 7;
 const GRAPH = 1, NATRUM = 2, THUJA = 3, GEL = 4, RAZOR = 5, TIPS = 6, KIT = 7, SPF = 8, MOIST = 9, WASH = 10, SERUM = 11;
 
 // [name, minutes, paise, rooms, machine, treatment, homeo, uses]
-const SERVICES: [string, number, number, number[], number | null, number, number, [number, number][]][] = [
-  ["Consultation", 20, 80_000, [1], null, 0, 0, []],
-  ["Homeopathy follow-up", 20, 60_000, [1], null, 0, 1, []],
-  ["Laser hair removal", 45, 350_000, [2], 1, 1, 0, [[GEL, 1], [RAZOR, 1]]],
-  ["ND YAG laser", 30, 400_000, [2], 2, 1, 0, [[GEL, 1]]],
-  ["Hydrafacial", 45, 450_000, [3], 4, 1, 0, [[TIPS, 1]]],
-  ["HIFU", 60, 1_800_000, [3], 3, 1, 0, [[GEL, 2]]],
-  ["PRP", 60, 600_000, [3], null, 1, 0, [[KIT, 1]]],
-];
+const SERVICES: [string, number, number, number[], number | null, number, number, [number, number][]][] = [...treatments].sort((a, b) => a.id - b.id).map((t) => [t.name, t.mins, plain(t.price), t.rooms, t.machine, t.treatment ? 1 : 0, t.homeo ? 1 : 0, t.uses]);
 const KEPT = "I can ask questions now or later, and I can stop at any time. I may withdraw this consent before the treatment starts.";
 const RISK: Record<number, string> = {
   [LHR]: "Laser light heats the hair root. Several sessions are needed, and some hair can grow back. The skin can be red, sore or darker for a while. Burns, blisters and scars are rare. I will tell the doctor about sun exposure, medicines and pregnancy, and I will keep the area out of the sun after the session.",
@@ -29,8 +28,8 @@ const RISK: Record<number, string> = {
 };
 /** The lists both kinds of clinic start with. A real clinic starts with no prices. */
 export async function base(db: Db, prices: boolean): Promise<void> {
-  for (const [name, tenant, plan] of [["Consult room", 0, "desk"], ["Laser room", 0, "laser"], ["Skin care room", 0, "care"], ["Tenant room", 1, "desk"]] as const) await db.run("insert into rooms (name, tenant, plan) values (?,?,?)", name, tenant, plan);
-  for (const m of ["Diode laser", "ND YAG laser", "HIFU", "Hydrafacial"]) await db.run("insert into machines (name) values (?)", m);
+  for (const r of rooms) await db.run("insert into rooms (name, tenant, plan) values (?,?,?)", r.name, r.tenant ? 1 : 0, r.plan);
+  for (const m of machines) await db.run("insert into machines (name) values (?)", m);
   for (const [name, mins, paise, rooms, machine, treatment, homeo, uses] of SERVICES)
     await db.run("insert into services (name, mins, paise, rooms, machine, treatment, homeo, uses, gst) values (?,?,?,?,?,?,?,?,?)", name, mins, prices ? paise : 0, JSON.stringify(rooms), machine, treatment, homeo, JSON.stringify(prices ? uses.map(([item, qty]) => ({ item, qty })) : []), null);
   const text = async (kind: string, service: number | null, body: string) => await db.run("insert into consent_texts (kind, service, version, body) values (?,?,1,?)", kind, service, body);
@@ -58,6 +57,9 @@ const PEOPLE: [string, number, "F" | "M", string, string, string[]?][] = [
   ["Anjali Sathe", 43, "F", "Rosacea", "Tenant doctor", ["Fragrance"]], ["Ritika Menon", 32, "F", "Bridal prep", "Google"], ["Sagar Wagh", 35, "M", "Back hair", "IT camp"],
   ["Meenal Gokhale", 61, "F", "Dry skin", "Existing client"], ["Zoya Khan", 25, "F", "Dark circles", "WhatsApp"], ["Prasad Lele", 47, "M", "Warts", "Tenant doctor"], ["Isha Bapat", 39, "F", "Pigmentation", "Tenant doctor"],
 ];
+const cost = (name: string): number => plain(products.find((x) => x.name === name)?.price ?? 0);
+/** Links that work only in the demo, so the website can show what a patient sees. A real key is 43 random characters. */
+export const DEMO_LINKS = { visit: "demo-visit-omkar", consent: "demo-consent-omkar", bill: "demo-bill-pooja", rx: "demo-prescription-sunita" }, DEMO_CODE = "246810";
 const OWN = [19, 24, 25]; // the tenant doctor's patients
 // [name, kind, unit, reorder, full, buy, paise, contains, potency, form, dose, batches [no, days to expiry, qty, supplier]]
 const ITEMS: [string, string, string, number, number, number, number, string[], string, string, string, [string, number, number, string][]][] = [
@@ -68,10 +70,10 @@ const ITEMS: [string, string, string, number, number, number, number, string[], 
   ["Disposable razor", "Consumable", "piece", 15, 60, 1_200, 2_500, [], "", "", "", [["RZ-09", 700, 9, "Demo Medical Traders"]]],
   ["Hydrafacial tip", "Consumable", "piece", 8, 30, 21_000, 35_000, [], "", "", "", [["HT-40", 52, 4, "Demo Medical Traders"], ["HT-44", 330, 12, "Demo Medical Traders"]]],
   ["PRP kit", "Consumable", "kit", 4, 12, 58_000, 90_000, ["Latex"], "", "", "", [["PK-12", 140, 3, "Demo Medical Traders"]]],
-  ["Sunscreen SPF 50", "Retail", "tube", 8, 30, 41_000, 65_000, [], "", "Cream", "Two fingers' length, every morning, daily", [["SF-201", 41, 6, "Demo Skin Care"], ["SF-219", 390, 15, "Demo Skin Care"]]],
-  ["Barrier moisturiser", "Retail", "tube", 6, 24, 45_000, 72_000, ["Fragrance"], "", "Cream", "Thin layer, twice a day, 30 days", [["BM-55", 180, 11, "Demo Skin Care"]]],
-  ["Clearing face wash", "Retail", "bottle", 6, 24, 30_000, 48_000, ["Salicylic acid"], "", "Wash", "Once a day at night, 30 days", [["FW-31", 88, 5, "Demo Skin Care"]]],
-  ["Vitamin C serum", "Retail", "bottle", 5, 20, 68_000, 110_000, [], "", "Drops", "3 drops, every morning, 30 days", [["VC-17", 150, 10, "Demo Skin Care"]]],
+  ["Sunscreen SPF 50", "Retail", "tube", 8, 30, 41_000, cost("Sunscreen SPF 50"), [], "", "Cream", "Two fingers' length, every morning, daily", [["SF-201", 41, 6, "Demo Skin Care"], ["SF-219", 390, 15, "Demo Skin Care"]]],
+  ["Barrier moisturiser", "Retail", "tube", 6, 24, 45_000, cost("Barrier moisturiser"), ["Fragrance"], "", "Cream", "Thin layer, twice a day, 30 days", [["BM-55", 180, 11, "Demo Skin Care"]]],
+  ["Clearing face wash", "Retail", "bottle", 6, 24, 30_000, cost("Clearing face wash"), ["Salicylic acid"], "", "Wash", "Once a day at night, 30 days", [["FW-31", 88, 5, "Demo Skin Care"]]],
+  ["Vitamin C serum", "Retail", "bottle", 5, 20, 68_000, cost("Vitamin C serum"), [], "", "Drops", "3 drops, every morning, 30 days", [["VC-17", 150, 10, "Demo Skin Care"]]],
 ];
 const SIGN = "M8 60 C30 10 40 90 62 44 S96 20 104 58 S140 84 158 36 S196 30 214 56 L262 48";
 /** A drawn patch in place of a photo, so the demo shows nobody's skin. */
@@ -90,13 +92,9 @@ export async function demo(db: Db, now: Now, hash: (p: string) => string): Promi
   await base(db, true);
   const T = now.date, d = (n: number) => addDays(T, n), C: Ctx = { db, now, me: { id: 1, name: "Demo", role: "owner" } };
   const pass = hash(DEMO_PASSWORD);
-  for (const [login, name] of DEMO_LOGINS) await db.run("insert into users (id, name, login, pass, role) values (?,?,?,?,?)", { owner: 1, doctor: 2, tenant: 3, reception: 4, staff: 5 }[login], name, login, pass, login);
-  for (const [id, short, qual, reg, system, does, off, start, tone] of [
-    [1, "Dr. Ananya", "BHMS", "DEMO-H-101", "homeopathy", [CONSULT, HOMEO], ["Sunday"], 600, "coral"],
-    [2, "Dr. Rohan", "MD Dermatology", "DEMO-M-202", "modern", [CONSULT, LHR, YAG, HYDRA, HIFU, PRP], ["Thursday", "Sunday"], 600, "aqua"],
-    [3, "Dr. Meera", "MD Dermatology", "DEMO-M-303", "modern", [CONSULT], ["Monday", "Wednesday", "Sunday"], 660, "pink"],
-  ] as const) await db.run("insert into doctors (id, short, qual, reg, system, does, off, start, stop, tone) values (?,?,?,?,?,?,?,?,1140,?)", id, short, qual, reg, system, JSON.stringify(does), JSON.stringify(off), start, tone);
-  await put(db, "demo", true); await put(db, "address", "Demo address, Pune"); await put(db, "phone", "00000 00000");
+  for (const [login, name] of DEMO_LOGINS) await db.run("insert into users (id, name, login, pass, role) values (?,?,?,?,?)", ({ owner: 1, doctor: 2, tenant: 3, reception: 4, staff: 5 } as Record<string, number>)[login] ?? null, name, login, pass, login);
+  for (const x of DOCTORS) await db.run("insert into doctors (id, short, qual, reg, system, does, off, start, stop, tone) values (?,?,?,?,?,?,?,?,1140,?)", x.id, x.short, x.qual, x.reg, x.system, JSON.stringify(x.does), JSON.stringify(x.off), x.start, x.tone);
+  await put(db, "demo", true); await put(db, "address", plain(clinic.address)); await put(db, "phone", plain(clinic.phone));
 
   for (const [k, [name, age, gender, concern, source, allergies]] of PEOPLE.entries()) {
     const id = k + 1, since = d(-(20 + ((k * 37) % 400))), minor = age < 18, own = OWN.includes(id);
@@ -141,7 +139,7 @@ export async function demo(db: Db, now: Now, hash: (p: string) => string): Promi
   let r = 7, turn = 0;
   const rand = (max: number) => { r = (r * 16_807) % 2_147_483_647; return r % max; };
   const seen: { date: string; doctor: number; room: number; patient: number; machine: number | null; start: number; mins: number }[] = [];
-  const plan = [CONSULT, LHR, HOMEO, HYDRA, YAG, PRP, CONSULT], OFF: Record<number, string[]> = { 1: ["Sunday"], 2: ["Thursday", "Sunday"], 3: ["Monday", "Wednesday", "Sunday"] };
+  const plan = [CONSULT, LHR, HOMEO, HYDRA, YAG, PRP, CONSULT], OFF: Record<number, string[]> = Object.fromEntries(DOCTORS.map((x) => [x.id, x.off]));
   for (let k = -7; k <= 7; k++) {
     const date = d(k);
     if (k === 0 || weekday(date) === "Sunday") continue;
@@ -238,6 +236,9 @@ export async function demo(db: Db, now: Now, hash: (p: string) => string): Promi
     ["expense", "Rent", "Demo landlord", 2_500_000, "Bank transfer", -24, "Clinic rent"], ["expense", "Salaries", "Reception and staff", 2_800_000, "Bank transfer", -24, ""], ["expense", "Electricity", "Power company", 740_000, "UPI", -15, ""], ["expense", "Supplies", "Demo Medical Traders", 1_260_000, "UPI", -12, "Gel, tips and kits"],
     ["expense", "Medical waste", "Waste collector", 150_000, "UPI", -10, "Monthly pickup"], ["expense", "Marketing", "Printer", 220_000, "Cash", -6, "Leaflets"], ["expense", "Supplies", "Demo Skin Care", 930_000, "UPI", -3, ""], ["payout", "Payout", "Dr. Rohan Kulkarni", 1_500_000, "Bank transfer", -5, "Half month"], ["rent", "Room rent", "Dr. Meera Joshi", 1_200_000, "UPI", -20, "Tenant room, 1 month"],
   ] as const) await db.run("insert into expenses (kind, category, payee, paise, mode, date, note, by) values (?,?,?,?,?,?,?,1)", kind, cat, payee, paise, mode, d(on_), note);
+  const far = d(30), pooja = (await db.get<{ invoice: string }>("select invoice from appts where id = ?", id.get(4) ?? 0))?.invoice ?? "", sunita = (await db.get<{ id: number }>("select id from rx where patient = 3 order by id desc"))?.id ?? 0;
+  await makeLink(C, { id: 16, name: "Omkar Thorat" }, "visit", id.get(16) ?? 0, far, DEMO_LINKS.visit, DEMO_CODE); await makeLink(C, { id: 16, name: "Omkar Thorat" }, "consent", YAG, far, DEMO_LINKS.consent, DEMO_CODE);
+  await makeLink(C, { id: 4, name: "Pooja Nair" }, "bill", pooja, far, DEMO_LINKS.bill, DEMO_CODE); await makeLink(C, { id: 3, name: "Sunita Gaikwad" }, "rx", sunita, far, DEMO_LINKS.rx, DEMO_CODE);
   await C.db.run("insert into audit (at, who, act, what) values (?, null, 'demo', 'Demo data was made')", now.at);
 }
 export { WASH, SERUM, NATRUM };

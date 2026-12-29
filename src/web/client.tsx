@@ -40,7 +40,7 @@ export type Panel =
   | { kind: "item"; id: number } | { kind: "stockin"; item?: number } | { kind: "itemedit"; id?: number }
   | { kind: "lead"; id?: number } | { kind: "convert"; id: number } | { kind: "message"; lead?: number; patient?: number; name: string; mobile: string } | { kind: "send" } | { kind: "call"; patient?: number } | { kind: "refer" } | { kind: "join"; who?: number }
   | { kind: "expense" } | { kind: "user"; id?: number } | { kind: "service"; id?: number } | { kind: "plan"; id?: number } | { kind: "memberplan"; id?: number } | { kind: "text"; id: number } | { kind: "template"; id?: number }
-  | { kind: "you" } | { kind: "notice" };
+  | { kind: "you" } | { kind: "notice" } | { kind: "link"; patient: number; name: string; mobile: string; visit?: number; bill?: string };
 export interface App {
   me: Me; can(r: Right): boolean;
   /** Counts up each time something changed, here or on another device. */

@@ -3,3 +3,4 @@ dist
 *.log
 data/
 src/server/web.gen.html
+__pycache__

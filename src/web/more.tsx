@@ -29,9 +29,9 @@ function Leads() {
   );
 }
 export function LeadPanel({ id }: { id?: number | undefined }) {
-  const q = useGet("leads"), l = q.data?.list.find((x) => x.id === id);
+  const q = useGet("leads"), l = id === -1 ? [...(q.data?.list ?? [])].sort((a, b) => b.id - a.id)[0] : q.data?.list.find((x) => x.id === id);
   if (id && !l) return <Wait q={q}><Empty>That enquiry was not found.</Empty></Wait>;
-  return <LeadForm key={id ?? 0} l={l} />;
+  return <LeadForm key={l?.id ?? id ?? 0} l={l} />;
 }
 type Lead = NonNullable<ReturnType<typeof useGet<"leads">>["data"]>["list"][number];
 function LeadForm({ l }: { l: Lead | undefined }) {
