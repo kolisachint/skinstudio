@@ -39,30 +39,36 @@ export function Face({ name, tone, flag = false, big = false }: { name: string; 
   return <span className={`face ${big ? "xl" : ""} ${tone ? `tone-${tone}` : ""}`}>{initials(name)}{flag && <i className="flag" title="Has an allergy" />}</span>;
 }
 // A panel can open while the one before it still slides away, so count them. When the last one closes, the focus goes back to where the first was opened.
-let held = 0, origin: HTMLElement | null = null;
+let held = 0, origin: HTMLElement | null = null, front: HTMLElement | null = null;
 export function Drawer({ children, close }: { children: ReactNode; close: () => void }) {
   const ref = useRef<HTMLDivElement>(null), shut = useRef(close), [wide] = useState(() => matchMedia("(min-width: 760px)").matches);
   shut.current = close;
   useEffect(() => {
     const el = ref.current;
+    front = el;
     if (!held) origin = document.activeElement as HTMLElement | null;
     el?.focus({ preventScroll: true });
     // A panel is called by its heading, which may come a moment later.
     const name = () => el?.setAttribute("aria-label", el.querySelector("h2")?.textContent || "Details"), see = new MutationObserver(name);
     name(); if (el) see.observe(el, { childList: true, subtree: true, characterData: true });
     const key = (e: KeyboardEvent) => {
+      // The one that slides away listens no longer.
+      if (front !== el) return;
       if (e.key === "Escape") { e.stopPropagation(); shut.current(); return; }
       if (e.key !== "Tab" || !el) return;
-      const all = [...el.querySelectorAll<HTMLElement>("button:not(:disabled),input,select,textarea,a[href],summary")].filter((x) => x.offsetParent !== null), a = all[0], z = all.at(-1);
+      // The messages on top belong to the round too, so that Undo can be reached without a mouse.
+      const over = document.querySelector<HTMLElement>(".toasts"), what = "button:not(:disabled),input,select,textarea,a[href],summary", all = [el, over].flatMap((x) => [...(x?.querySelectorAll<HTMLElement>(what) ?? [])]).filter((x) => x.tabIndex !== -1 && (x.checkVisibility?.() ?? x.offsetParent !== null)), a = all[0], z = all.at(-1);
       if (!a || !z) return;
       // What had the focus is gone, for example an answered request.
-      if (!el.contains(document.activeElement)) { e.preventDefault(); a.focus(); return; }
+      if (!el.contains(document.activeElement) && !over?.contains(document.activeElement)) { e.preventDefault(); a.focus(); return; }
       if (e.shiftKey && (document.activeElement === a || document.activeElement === el)) { e.preventDefault(); z.focus(); }
       else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); }
     };
     document.addEventListener("keydown", key);
     held++; document.documentElement.classList.add("held");
-    return () => { document.removeEventListener("keydown", key); see.disconnect(); if (--held) return; document.documentElement.classList.remove("held"); if (origin?.isConnected && document.activeElement === document.body) origin.focus({ preventScroll: true }); };
+    return () => { document.removeEventListener("keydown", key); see.disconnect(); if (--held) return; document.documentElement.classList.remove("held"); 
+      // Without the button that opened it, the page's heading is the best place to go on.
+      for (const to of [origin?.isConnected ? origin : null, document.querySelector<HTMLElement>("main h1")]) if (document.activeElement === document.body) to?.focus({ preventScroll: true }); };
   }, []);
   return (
     <motion.div className="veil" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onPointerDown={(e) => e.target === e.currentTarget && close()}>
@@ -74,7 +80,7 @@ export function Drawer({ children, close }: { children: ReactNode; close: () => 
 }
 /** Shows the content once it is here, or says why it is not. */
 export function Wait({ q, children }: { q: { data: unknown; error: string | null }; children: ReactNode }) {
-  return q.data !== undefined ? children : q.error ? <p className="hush">{q.error}</p> : <p className="hush wait" role="status">One moment…</p>;
+  return q.data !== undefined ? children : q.error ? <p className="hush" role="alert">{q.error}</p> : <p className="hush wait" role="status">One moment…</p>;
 }
 export function Chips<T extends string | number>({ from, value, set, label }: { from: readonly (readonly [T, ReactNode])[]; value: T | null | readonly T[]; set: (v: T) => void; label: string }) {
   return <div className="chips" role="group" aria-label={label}>{from.map(([k, t]) => <button type="button" key={k} aria-pressed={Array.isArray(value) ? value.includes(k) : value === k} onClick={() => set(k)}>{t}</button>)}</div>;
@@ -82,6 +88,8 @@ export function Chips<T extends string | number>({ from, value, set, label }: { 
 export const same = <T extends string>(from: readonly T[]): (readonly [T, T])[] => from.map((x) => [x, x] as const);
 let made = 0;
 export function useFresh(): string { return useState(() => `day${++made}`)[0]; }
+/** A day as it is said: Wednesday, 30 December 2026. */
+const spoken = (d: string): string => `${weekday(d)}, ${new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })}`;
 /** A strip of days around the chosen one, and a way to jump to any other. */
 export function Days({ value, set, back = 0, ahead = 7, any = true }: { value: string; set: (d: string) => void; back?: number; ahead?: number; any?: boolean }) {
   const { me } = useApp(), today = useNow().date, id = useFresh(), closed = me.settings.closed;
@@ -90,7 +98,7 @@ export function Days({ value, set, back = 0, ahead = 7, any = true }: { value: s
   const from = value >= addDays(today, -back) && value <= addDays(today, ahead) ? addDays(today, -back) : addDays(value, -Math.floor(back / 2));
   const days = Array.from({ length: back + ahead + 1 }, (_, i) => addDays(from, i)).filter((d) => !closed.includes(weekday(d)) || d === value);
   return (
-    <div className="when"><div className="days" ref={strip}>{days.map((x) => <button type="button" key={x} aria-pressed={x === value} onClick={() => set(x)}>{x === value && <motion.i layoutId={id} className="blob" />}<span>{x === today ? "Today" : weekday(x).slice(0, 3)}</span><b>{x.slice(8)}</b></button>)}</div>
+    <div className="when"><div className="days" ref={strip}>{days.map((x) => <button type="button" key={x} aria-pressed={x === value} aria-label={`${x === today ? "Today, " : ""}${spoken(x)}`} onClick={() => set(x)}>{x === value && <motion.i layoutId={id} className="blob" />}<span>{x === today ? "Today" : weekday(x).slice(0, 3)}</span><b>{x.slice(8)}</b></button>)}</div>
       {any && <span className="cal solo"><Icon n="diary" /><input type="date" aria-label="Choose any day" value={value} onChange={(e) => isDate(e.target.value) && set(e.target.value)} /></span>}</div>
   );
 }
@@ -138,6 +146,8 @@ export function Who({ id, set, fresh }: { id: number | null; set: (id: number | 
 }
 export function Allergy({ of }: { of: string[] }) { return of.length ? <p className="allergy"><Icon n="alert" size={20} />Allergic to {of.join(" and ").toLowerCase()}</p> : null; }
 export function Open({ to, children, icon, quiet = true }: { to: Panel; children: ReactNode; icon?: IconName; quiet?: boolean }) { const { open } = useApp(); return <button type="button" className={`btn ${quiet ? "ghost" : ""}`} onClick={() => open(to)}>{icon && <Icon n={icon} size={20} />}{children}</button>; }
+/** The way back to the panel that opened this one. */
+export function Back({ to, quiet = true }: { to: Panel | undefined; quiet?: boolean }) { return to ? <Open to={to} quiet={quiet}>{to.kind === "desk" ? "Back to the desk" : "Back"}</Open> : null; }
 /** What is needed less often stands behind one tap. */
 export function More({ say, children }: { say: string; children: ReactNode }) { return <details className="fold"><summary>{say}</summary><div className="stack">{children}</div></details>; }
 export function Empty({ children }: { children: ReactNode }) { return <p className="hush">{children}</p>; }
