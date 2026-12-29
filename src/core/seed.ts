@@ -2,6 +2,9 @@ import { type Ctx, put } from "./access";
 import { addDays, addMonth, type Db, type Now, nowAt, weekday } from "./kit";
 import { overlaps } from "./diary";
 import { makeLink } from "./links";
+import { raise } from "./asks";
+import { packUsed } from "./bills";
+import { call } from "./flow";
 import { clinic, doctors, machines, rooms, staff } from "../content/clinic";
 import { products } from "../content/products";
 import { plain } from "../content/sample";
@@ -225,7 +228,7 @@ export async function demo(db: Db, now: Now, hash: (p: string) => string): Promi
   await db.run("insert into rx_templates (doctor, name, advice, lines) values (1, 'Dry eczema', 'Cotton clothes only on the affected area.', ?)", JSON.stringify([{ type: "homeo", item: GRAPH, name: "Graphites 200C", potency: "200C", form: "Pills", dose: "4 pills, twice a day, 14 days", often: "", days: "" }, { type: "product", item: MOIST, name: "Barrier moisturiser", potency: "", form: "Cream", dose: "Thin layer, twice a day, 30 days", often: "", days: "" }]));
   await db.run("insert into rx_templates (doctor, name, advice, lines) values (2, 'After laser', 'Stay out of the sun for 7 days.', ?)", JSON.stringify([{ type: "product", item: SPF, name: "Sunscreen SPF 50", potency: "", form: "Cream", dose: "Two fingers' length, every morning, daily", often: "", days: "" }]));
 
-  for (const [p, why] of [[17, "30 days after HIFU"], [23, "7 days after Hydrafacial"], [12, "Package ends in 12 days"]] as const) await db.run("insert into follows (patient, why, date) values (?,?,?)", p, why, T);
+  for (const [p, why] of [[17, "30 days after HIFU"], [23, "7 days after Hydrafacial"]] as const) await db.run("insert into follows (patient, why, date) values (?,?,?)", p, why, T);
   for (const [name, n, interest, source, status, next, offers, made] of [
     ["Kavya Rao", 101, "Laser hair removal", "Social media", "new", 0, 1, 0], ["Nikhil Desai", 102, "HIFU", "BNI", "contacted", 0, 0, -2], ["Sana Mirza", 103, "Hydrafacial", "WhatsApp", "booked", 1, 1, -4], ["Rohit Kale", 104, "Tattoo fading", "Google", "new", 1, 0, -1],
     ["Prachi Naik", 105, "Acne", "IT camp", "visited", 3, 1, -9], ["Amol Jagtap", 106, "Hair thinning", "IT camp", "lost", null, 0, -20], ["Zoya Khan", 23, "Dark circles", "WhatsApp", "converted", null, 1, -24], ["Tanvi Rane", 15, "Uneven tone", "IT camp", "converted", null, 0, -12],
@@ -239,6 +242,14 @@ export async function demo(db: Db, now: Now, hash: (p: string) => string): Promi
   const far = d(30), pooja = (await db.get<{ invoice: string }>("select invoice from appts where id = ?", id.get(4) ?? 0))?.invoice ?? "", sunita = (await db.get<{ id: number }>("select id from rx where patient = 3 order by id desc"))?.id ?? 0;
   await makeLink(C, { id: 16, name: "Omkar Thorat" }, "visit", id.get(16) ?? 0, far, DEMO_LINKS.visit, DEMO_CODE); await makeLink(C, { id: 16, name: "Omkar Thorat" }, "consent", YAG, far, DEMO_LINKS.consent, DEMO_CODE);
   await makeLink(C, { id: 4, name: "Pooja Nair" }, "bill", pooja, far, DEMO_LINKS.bill, DEMO_CODE); await makeLink(C, { id: 3, name: "Sunita Gaikwad" }, "rx", sunita, far, DEMO_LINKS.rx, DEMO_CODE);
+  // Open requests, so each person finds something real on Today, and the calls that bills and packages bring by themselves.
+  const soon: Now = { ...now, at: `${T}T11:25` }, aarti = (await db.get<{ invoice: string }>("select invoice from appts where id = ?", id.get(1) ?? 0))?.invoice ?? null;
+  await raise(db, soon, { kind: "help", by: 5, to: 2, say: "The last session left the skin a little red. Shall we use the same settings? Please look before we start.", patient: 8, appt: id.get(8) ?? null });
+  await raise(db, soon, { kind: "help", by: 2, role: "reception", say: "Please call and ask if 15 minutes earlier is possible. There is a form to sign first.", patient: 9, appt: id.get(9) ?? null });
+  await raise(db, soon, { kind: "order", by: 5, role: "owner", say: "60 pieces. We have enough for this week only", item: RAZOR });
+  await raise(db, soon, { kind: "refund", by: 4, role: "owner", say: "Aarti was told that the first talk is free. Please return ₹800.", patient: 1, invoice: aarti });
+  for (const k of await db.all<{ id: number }>("select id from packs order by id")) await packUsed(db, k.id);
+  for (const b of await db.all<{ id: string; patient: number; date: string; due: number }>("select i.id, i.patient, i.date, (select sum(l.qty * l.paise - l.discount) from lines l where l.invoice = i.id) - (select coalesce(sum(y.paise), 0) from payments y where y.invoice = i.id) as due from invoices i order by i.n")) if (b.due > 0) await call(db, b.patient, "due", `Bill ${b.id} is not paid yet`, addDays(b.date, 7), b.id);
   await C.db.run("insert into audit (at, who, act, what) values (?, null, 'demo', 'Demo data was made')", now.at);
 }
 export { WASH, SERUM, NATRUM };
