@@ -44,7 +44,7 @@ export type Panel =
   | { kind: "expense" } | { kind: "user"; id?: number } | { kind: "service"; id?: number } | { kind: "plan"; id?: number } | { kind: "memberplan"; id?: number } | { kind: "text"; id: number } | { kind: "template"; id?: number }
   | { kind: "you" } | { kind: "todo" }
   | { kind: "desk"; appt: number } | { kind: "confirm"; lead: number } | { kind: "late"; appt: number } | { kind: "unfinished" } | { kind: "outcome"; call: number } | { kind: "tomove"; doctor: number }
-  | { kind: "next"; appt: number } | { kind: "asked"; patient: number } | { kind: "refuse"; appt: number } | { kind: "sendover"; patient: number } | AskFrom | { kind: "asks" } | { kind: "closeday"; date: string } | { kind: "notice" } | { kind: "link"; patient: number; name: string; mobile: string; visit?: number; bill?: string; back?: Panel };
+  | { kind: "next"; appt: number } | { kind: "asked"; patient: number } | { kind: "refuse"; appt: number } | { kind: "sendover"; patient: number } | AskFrom | { kind: "asks"; at?: number } | { kind: "closeday"; date: string } | { kind: "notice" } | { kind: "link"; patient: number; name: string; mobile: string; visit?: number; bill?: string; back?: Panel };
 export interface App {
   me: Me; can(r: Right): boolean;
   /** Counts up each time something changed, here or on another device. */
@@ -64,7 +64,9 @@ export function useApp(): App { const a = useContext(AppContext); if (!a) throw 
 const kept = new Map<string, unknown>();
 let age = 0;
 /** Drops all that was read. An answer that is still on its way to the person before is not kept either. */
-export const forget = (): void => { age++; kept.clear(); };
+/** What people typed in open forms, see draft.ts. */
+export const drafts = new Map<string, unknown>();
+export const forget = (): void => { age++; kept.clear(); drafts.clear(); };
 /** Reads one thing and keeps it fresh. `undefined` means it is on its way. */
 export function useGet<K extends keyof Gets>(name: K | null, input: object = {}): { data: Out<Gets[K]> | undefined; error: string | null } {
   const app = useApp(), key = name ? `${name} ${JSON.stringify(input)}` : "", [, show] = useState(0), [bad, setBad] = useState<{ key: string; say: string } | null>(null), first = useRef("");

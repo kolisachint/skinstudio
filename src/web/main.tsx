@@ -79,7 +79,7 @@ function Shell({ leave }: { leave: (why: string) => void }) {
   const app = useMemo<Shared | null>(() => {
     if (!me) return null;
     const post = async (path: string, input: object = {}, o?: { headers?: Record<string, string>; raw?: Blob }) => {
-      try { const v = (await line.send(path, path === "/api/do" ? input : { input }, o)) as Record<string, unknown>; if (typeof v["say"] === "string" && v["say"]) tell(v["say"], false, typeof v["undo"] === "number" ? v["undo"] : undefined); if ((input as { name?: string }).name !== "patient.opened") refresh(); return v; }
+      try { const v = (await line.send(path, path === "/api/do" ? input : { input }, o)) as Record<string, unknown>; if (typeof v["say"] === "string" && v["say"]) tell(v["say"], false, typeof v["undo"] === "number" ? v["undo"] : undefined); refresh(); return v; }
       catch (e) { const r = e as Refused; if (r.code === 401) out.current(r.message); else tell(r.message, true); return null; }
     };
     return { me, version, refresh, go, post, tell, ring, open: setPanel, close: () => setPanel(null), can: (r) => me.rights.includes(r), leave: () => out.current(""), do: (name, input = {}) => post("/api/do", { name, input }) as never };
@@ -133,7 +133,7 @@ function Inside({ p }: { p: Panel }) {
     case "consent": return <Consent from={p} />;
     case "person": return <Person id={p.id} />;
     case "edit": return <PatientForm id={p.id} done={person} />;
-    case "new": return <PatientForm name={p.name} done={(id) => (p.then === "book" ? open({ kind: "book", who: id }) : person(id))} />;
+    case "new": return <PatientForm name={p.name} done={(id) => (p.then === "book" ? open({ kind: "book", who: id, ...(p.walkin ? { walkin: true } : {}), ...(p.service ? { service: p.service } : {}) }) : person(id))} />;
     case "convert": return <Convert id={p.id} />;
     case "rx": return <Rx patient={p.patient} fix={p.fix} />;
     case "rxview": return <RxView id={p.id} />;
@@ -150,7 +150,7 @@ function Inside({ p }: { p: Panel }) {
     case "stockin": return <StockIn item={p.item} />;
     case "itemedit": return <ItemEdit id={p.id} />;
     case "lead": return <LeadPanel id={p.id} />;
-    case "message": return <Message name={p.name} mobile={p.mobile} />;
+    case "message": return <Message name={p.name} mobile={p.mobile} lead={p.lead !== undefined} />;
     case "send": return <SendMany />;
     case "call": return <CallPanel patient={p.patient} />;
     case "refer": return <Refer />;
@@ -175,7 +175,7 @@ function Inside({ p }: { p: Panel }) {
     case "refuse": return <Refuse appt={p.appt} />;
     case "sendover": return <SendOver patient={p.patient} />;
     case "ask": return <Ask from={p} />;
-    case "asks": return <Asks />;
+    case "asks": return <Asks key={p.at ?? 0} first={p.at} />;
     case "closeday": return <CloseDay date={p.date} />;
     case "you": return <You />;
     case "notice": return <Notice />;
