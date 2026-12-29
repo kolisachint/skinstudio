@@ -3,10 +3,12 @@ import { type ReactNode, useState } from "react";
 import { addDays, daysFrom, dmy, inr, plural } from "../core/kit";
 import { type Export, EXPORTS, MODES } from "../core/words";
 import { save, useApp, useGet, useNow, useOnce, useSend } from "./client";
-import { Because, Chips, Choose, Count, DateBox, Empty, Face, Field, Area, Form, Open, paise, same, springy, Tick, useNarrow, Wait, waLink, Who } from "./bits";
+import { Because, Chips, Choose, Count, DateBox, Empty, Face, Field, Area, Form, More as Fold, Open, paise, same, springy, Tick, useNarrow, Wait, waLink, Who } from "./bits";
 import { PatientForm, Ring } from "./people";
 import { Admin, ADMIN } from "./admin";
+import { Tel } from "./desk";
 import { Icon, type IconName } from "./icons";
+import { wished, wishOf } from "./steps";
 
 // Everything that is not part of every hour: enquiries, calls, packages, members, referrals, reports and money out.
 
@@ -28,9 +30,10 @@ function Leads() {
   const { open } = useApp(), q = useGet("leads"), all = q.data?.list ?? [];
   return (
     <Wait q={q}><div className="bar-top"><p className="hush">{plural(all.filter((l) => !["converted", "lost"].includes(l.status)).length, "open enquiry", "open enquiries")}</p><button className="btn ghost flat" onClick={() => open({ kind: "send" })}><Icon n="calls" />Message people</button><button className="btn" onClick={() => open({ kind: "lead" })}><Icon n="plus" />New enquiry</button></div>
-      <div className="lanes" data-part="Enquiries">{STEPS.map(([k, t]) => { const list = all.filter((l) => l.status === k); return <section className="zone" key={k}><h2>{t} <Count value={list.length} /></h2><div className="lane">{list.map((l) => <motion.button layout layoutId={`lead-${l.id}`} key={l.id} className="token" onClick={() => open(l.patient ? { kind: "person", id: l.patient } : { kind: "lead", id: l.id })}><Face name={l.name} tone={l.late ? "coral" : "sand"} /><span className="who"><b>{l.name}</b><span>{l.late ? "Answer today" : l.next ? `Next ${dmy(l.next).slice(0, 5)}` : l.interest}</span></span></motion.button>)}</div></section>; })}</div></Wait>
+      <div className="lanes" data-part="Enquiries">{STEPS.map(([k, t]) => { const list = all.filter((l) => l.status === k); return <section className="zone" key={k}><h2>{t} <Count value={list.length} /></h2><div className="lane">{list.map((l) => <motion.button layout layoutId={`lead-${l.id}`} key={l.id} className="token" onClick={() => open(l.patient ? { kind: "person", id: l.patient } : l.service && l.status !== "lost" ? { kind: "confirm", lead: l.id } : { kind: "lead", id: l.id })}><Face name={l.name} tone={l.late ? "coral" : "sand"} /><span className="who"><b>{l.name}</b>{l.service && !l.patient ? <><span>{l.interest}</span><span>{wishOf(l)}</span></> : <span>{l.late ? "Answer today" : l.next ? `Next ${dmy(l.next).slice(0, 5)}` : l.interest}</span>}{l.tries > 0 && !l.patient && <span>{called(l.tries)}</span>}</span></motion.button>)}</div></section>; })}</div></Wait>
   );
 }
+const called = (tries: number): string => `Called ${tries === 1 ? "once" : `${tries} times`}, no answer`;
 export function LeadPanel({ id }: { id?: number | undefined }) {
   const q = useGet("leads"), l = id === -1 ? [...(q.data?.list ?? [])].sort((a, b) => b.id - a.id)[0] : q.data?.list.find((x) => x.id === id);
   if (id && !l) return <Wait q={q}><Empty>That enquiry was not found.</Empty></Wait>;
@@ -41,9 +44,10 @@ function LeadForm({ l }: { l: Lead | undefined }) {
   const app = useApp(), now = useNow().date, { me } = app, [f, setF] = useState({ name: l?.name ?? "", mobile: l?.mobile ?? "", interest: l?.interest ?? "", source: l?.source ?? "WhatsApp", next: l?.next ?? now, note: l?.note ?? "" }), [offers, setOffers] = useState(l?.offers ?? false), [busy, run] = useSend(), s = (k: keyof typeof f) => (v: string) => setF({ ...f, [k]: v });
   return (
     <>
-      {l && <><div className="tone-sand"><Face name={l.name} big tone="sand" /></div><h2>{l.name}</h2><p>{l.mobile}<br />{l.interest}</p>
-        <Chips from={STEPS.filter((x) => x[0] !== "converted")} value={l.status as "new"} set={(v) => void app.do("lead.status", { id: l.id, status: v })} label="Where this stands" />
-        <div className="stack"><button className="btn" onClick={() => app.open({ kind: "convert", id: l.id })}>Make this person a patient</button><Open to={{ kind: "message", lead: l.id, name: l.name, mobile: l.mobile }} icon="calls">Message on WhatsApp</Open></div></>}
+      {l && <><div className="tone-sand"><Face name={l.name} big tone="sand" /></div><h2>{l.name}</h2><p>{l.mobile}<br />{l.interest}{l.service && `. ${wishOf(l)}`}{l.tries > 0 && <><br />{called(l.tries)}</>}</p>
+        <div className="stack"><button className="btn" onClick={() => app.open({ kind: "confirm", lead: l.id })}>{l.service ? "Confirm this request" : "Book a visit"}</button>
+          <div className="two"><Tel mobile={l.mobile}><Icon n="calls" size={20} />Call</Tel><Open to={{ kind: "message", lead: l.id, name: l.name, mobile: l.mobile }}>WhatsApp</Open></div>
+          <Fold say="Where this stands"><Chips from={STEPS.filter((x) => x[0] !== "converted")} value={l.status as "new"} set={(v) => void app.do("lead.status", { id: l.id, status: v })} label="Where this stands" /><Open to={{ kind: "convert", id: l.id }}>Make a patient without a visit</Open></Fold></div></>}
       <Form title={l ? "" : "New enquiry"} busy={busy} go="Save" send={() => run(async () => { if (await app.do("lead.save", { ...(l ? { id: l.id } : {}), ...f, offers })) app.close(); })}>
         <Field label="Name" value={f.name} set={s("name")} /><Field label="Mobile, 10 digits" inputMode="tel" value={f.mobile} set={s("mobile")} /><Field label="Interested in" value={f.interest} set={s("interest")} />
         <Choose label="Where they came from" value={f.source} set={s("source")} from={same(me.settings.sources)} /><Field label="Next step on" type="date" value={f.next} set={s("next")} /><Area label="Note" value={f.note} set={s("note")} /><Tick on={offers} set={setOffers}>Agrees to offers by message</Tick></Form>
@@ -69,9 +73,10 @@ export function SendMany() {
 
 // ---------- calls ----------
 function Calls() {
-  const app = useApp(), now = useNow().date, q = useGet("calls"), list = q.data ?? [];
-  return <Wait q={q}><div className="bar-top"><p className="hush">{list.length ? "Call, then tap Done. The next one moves up." : "Nobody to call today."}</p><button className="btn" onClick={() => app.open({ kind: "call" })}><Icon n="plus" />Remind to call</button></div>
-    <div className="panel rows" data-part="Calls">{list.map((f) => <motion.div layout key={f.id} className="row tall"><button className="say" onClick={() => app.open({ kind: "person", id: f.patient })}><b>{f.name}</b><span>{f.why}{f.date < now ? `, since ${dmy(f.date)}` : ""}</span></button><a className="btn small ghost" href={`tel:${f.mobile.replace(/\s/g, "")}`}>{f.mobile}</a><button className="btn small" onClick={() => void app.do("call.done", { id: f.id })}>Done</button></motion.div>)}</div></Wait>;
+  const app = useApp(), now = useNow().date, q = useGet("calls"), list = q.data ?? [], how = (f: { id: number }) => () => app.open({ kind: "outcome", call: f.id });
+  return <Wait q={q}><div className="bar-top"><p className="hush">{list.length ? `${plural(list.length, "call")}. The oldest is on top.` : "Nobody to call today."}</p><button className={list.length ? "btn ghost" : "btn"} onClick={() => app.open({ kind: "call" })}><Icon n="plus" />Remind to call</button></div>
+    {list.length > 0 && <div className="panel rows" data-part="Calls">{list.map((f, n) => { const day = f.kind === "move" ? wished(f.why).day : null; return <motion.div layout key={f.id} className="row tall"><button className="say" aria-label={`Open ${f.name}`} onClick={() => app.open({ kind: "person", id: f.patient })}><b>{f.name}</b><span>{f.why}{f.date < now ? `, since ${dmy(f.date)}` : ""}</span></button>
+      <div className="acts"><Tel mobile={f.mobile} kind={`btn small ${n ? "ghost" : ""}`} label={`Call ${f.name}, ${f.mobile}`}>Call<span className="wideonly">{f.mobile}</span></Tel>{day && day >= now && <button className="btn small ghost" onClick={how(f)}>Move to {dmy(day).slice(0, 5)}</button>}<button className="btn small ghost" aria-label={`How did the call with ${f.name} go?`} onClick={how(f)}>How did it go?</button></div></motion.div>; })}</div>}</Wait>;
 }
 export function CallPanel({ patient }: { patient?: number | undefined }) {
   const app = useApp(), now = useNow().date, [who, setWho] = useState<number | null>(patient ?? null), [why, setWhy] = useState(""), [on, setOn] = useState(addDays(now, 7)), [busy, run] = useSend();

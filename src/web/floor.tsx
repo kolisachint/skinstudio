@@ -66,7 +66,7 @@ function useToDo(): { icon: IconName; say: string; go: () => void; hot: boolean 
 }
 /** One quiet row above the floor: a new walk-in, and how much else waits. */
 function Nudges() {
-  const { can, open } = useApp(), list = useToDo(), narrow = useNarrow(), show = narrow ? (list.length === 1 ? 1 : 0) : list.length > 4 ? 3 : list.length, rest = list.length - show, asked = Boolean(useGet("home").data?.request), hot = !show && list.some((x) => x.hot);
+  const { can, open } = useApp(), list = useToDo(), narrow = useNarrow(), show = narrow ? (list.length === 1 && (list[0]?.hot || (list[0]?.say.length ?? 0) < 21) ? 1 : 0) : list.length > 4 ? 3 : list.length, rest = list.length - show, asked = Boolean(useGet("home").data?.request), hot = !show && list.some((x) => x.hot);
   if (!list.length && !can("book")) return null;
   return <div className="nudges" data-part="To do">
     {can("book") && <button className={`nudge ${asked ? "" : "add"}`} onClick={() => open({ kind: "book", walkin: true })}><Icon n="plus" size={20} />Walk-in</button>}
