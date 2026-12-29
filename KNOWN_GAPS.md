@@ -29,6 +29,7 @@
 ## Not built
 
 - The website: sending links by WhatsApp or SMS without a person, online payment, choosing a free time slot, Hindi and Marathi.
+- A consent without a finger, a pen or a mouse. The patient has to draw the signature on the screen. Somebody who can use only a keyboard cannot sign there, and the app has no place yet for a signature on paper.
 - Two-step sign-in, and a way for owners to reset their own lost password. Another owner can reset it.
 - Emergency access to the tenant doctor's notes.
 - A price list in three languages, a daily medical waste register and a place for each doctor's QR code. The rules in [docs/RULES.md](docs/RULES.md) may ask for them later.
@@ -45,11 +46,15 @@
 - A column that has data is never changed by the app itself. [docs/DATABASE.md](docs/DATABASE.md) says how to do it by hand.
 - While a backup is restored, everybody waits: about 20 seconds with the large clinic below, a moment with a small one.
 - A report by treatment counts bills, not what was paid.
-- Text in the record cannot be removed, so a name stays there after personal data is removed.
+- Text in the record cannot be removed, so a name stays there after personal data is removed. This is on purpose, see [docs/RULES.md](docs/RULES.md).
+- The cash that should be in the drawer is one day's cash from patients and tenant rent, less what the owner entered as paid in cash that day. The coins that stay in the drawer overnight are not known to the app.
+- Whoever types a name into a free text, for example a question without a patient attached, has to remove it by hand.
+- "Free at about" is an estimate. It does not know how long a visit really takes.
 
 ## Checked
 
 - 19 server tests on PostgreSQL through real logins: the seven checks from the spec, every read and step refused to every role without the right, consent, prescriptions, refunds, stock against its ledger, undo, sign-in limits, nightly backup, export and removal of one person's data.
+- 68 tests of the hand-overs between people: requests, sales, refunds, orders, the cash count, calls, plans, the desk, and each fault that three independent walk-throughs found.
 - 11 tests of the website: every link and file, page weight, sample marks, forbidden words, the request form, private links with wrong codes, limits, and the server that hands it out.
 - 19 tests of the database: every query, every read and step as every role, the same answers from the browser's SQLite and PostgreSQL to every read, the record against change by the app and by the owner, two servers that book, bill and finish at the same moment, a backup compared table by table, damaged backups, a move to another server, later columns, lost connections, and the move from the older app's SQLite file.
 - Every page of the website looked at in Chromium on phone and desktop width, in light and dark.

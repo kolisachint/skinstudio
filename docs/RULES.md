@@ -10,13 +10,19 @@ A hidden part is left out of what the screen receives, not just covered.
 |---|---|---|---|---|---|
 | Diary | All | Clinic doctors | Own only | All | Today's treatments |
 | Patients | All | Clinic patients | Own only | All, contact details only | Today's treatment patients, no phone numbers |
-| Notes, allergies, prescriptions | Clinic patients | Clinic patients | Own only | None | Allergies and session records |
+| Notes, allergies, prescriptions | Clinic patients | Clinic patients | Own only | Prints a finished prescription: medicines, advice and next date, no diagnosis or notes. No notes, no allergies | Allergies, whether a first visit was asked about them, and session records with their note |
 | Start and finish | Any clinic visit | Own visits | Own visits | No | Start and log the session. The doctor finishes |
 | Prescribe | Yes, homeopathy too | Creams and products | Creams and products | No | No |
 | Bills and payments | Yes | No | No | Yes | No |
 | Cancel a bill | Yes, with a reason | No | No | No | No |
-| Stock | All, and write off | No | No | Sell only | See and receive |
-| Who did what | Yes | No | No | No | No |
+| Stock | All, and write off | No | No | Sell, and ask for an order. No supplies of the treatment room, and not what is in an item | See, receive, and ask for an order. No purchase prices |
+| Package prices | Yes | No, only the sessions | No | Yes | No, only the sessions |
+| Who did what | Yes. For a tenant doctor's patients without the words, unless the owner may read those notes | No | No | No | No |
+
+- **Treatment staff read the note of a session on purpose.** They run the machine, and the settings and the note of the last session belong together. The visit notes, the diagnosis and the reason for a refusal stay closed to them.
+- **Reception never gets the reason.** A treatment or a sale that an allergy stops says only "Ask the doctor". Whoever may read the record is stopped from naming an allergy or a diagnosis where reception reads: questions, answers, calls, the reason for a cancelled visit.
+- **A treatment that uses something the patient does not tolerate** says so before it, and it can be written down and finished only after somebody ticked that they checked. The record keeps that.
+- **The record is written by the server:** each person who opens a file once a day, and each prescription that reception prints.
 
 The server decides all of this. [`src/core/access.ts`](../src/core/access.ts) holds the list, and a test tries every read and every step as every role.
 
@@ -113,7 +119,7 @@ Asking for a visit online is not named in the summary. The form books nothing an
 
 - Status: Rules notified in November 2025. The main duties start on 13-05-2027. Until then the 2011 rules already treat medical records as sensitive.
 - In the prototype: Each person gets only what the job needs. New patients get a privacy notice. Opening a file is recorded by name.
-- In the app: Built: the record of who opened a file, export, correction and removal. The record is never emptied. Not built: a plan for a data leak, which is for the clinic to write.
+- In the app: Built: the record of who opened a file, export, correction and removal. The record is never emptied or changed, and so it keeps names on purpose, also after a person's data is removed: it must show later who did what with whose file. The name goes everywhere else, also from the stock list and the lists of patients that the tenant doctor sent. Not built: a plan for a data leak, which is for the clinic to write.
 - Confirm with: Lawyer
 - Read: [Government summary, November 2025](https://static.pib.gov.in/WriteReadData/specificdocs/documents/2025/nov/doc20251117695301.pdf), [Rule 7, data leaks](https://www.dpdpa.com/dpdparules/rule7.html), [Guide for clinics](https://dpdprules.org/blog/dpdp-act-for-hospitals-and-health-apps)
 
