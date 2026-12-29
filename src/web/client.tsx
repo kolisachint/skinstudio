@@ -3,6 +3,8 @@ import type { Acts, Gets, Out } from "../core/api";
 import type { Right } from "../core/access";
 import { type Now, nowAt } from "../core/kit";
 
+import type { AskFrom } from "./asks";
+
 // How the screens talk to the server. A screen asks by name, keeps what it got, and asks again when anyone changes something.
 
 export class Refused extends Error { constructor(message: string, readonly code: number) { super(message); } }
@@ -40,7 +42,9 @@ export type Panel =
   | { kind: "item"; id: number } | { kind: "stockin"; item?: number } | { kind: "itemedit"; id?: number }
   | { kind: "lead"; id?: number } | { kind: "convert"; id: number } | { kind: "message"; lead?: number; patient?: number; name: string; mobile: string } | { kind: "send" } | { kind: "call"; patient?: number } | { kind: "refer" } | { kind: "join"; who?: number }
   | { kind: "expense" } | { kind: "user"; id?: number } | { kind: "service"; id?: number } | { kind: "plan"; id?: number } | { kind: "memberplan"; id?: number } | { kind: "text"; id: number } | { kind: "template"; id?: number }
-  | { kind: "you" } | { kind: "todo" } | { kind: "notice" } | { kind: "link"; patient: number; name: string; mobile: string; visit?: number; bill?: string };
+  | { kind: "you" } | { kind: "todo" }
+  | { kind: "desk"; appt: number } | { kind: "confirm"; lead: number } | { kind: "late"; appt: number } | { kind: "unfinished" } | { kind: "outcome"; call: number } | { kind: "tomove"; doctor: number }
+  | { kind: "next"; appt: number } | { kind: "asked"; patient: number } | { kind: "refuse"; appt: number } | { kind: "sendover"; patient: number } | AskFrom | { kind: "asks" } | { kind: "notice" } | { kind: "link"; patient: number; name: string; mobile: string; visit?: number; bill?: string };
 export interface App {
   me: Me; can(r: Right): boolean;
   /** Counts up each time something changed, here or on another device. */
