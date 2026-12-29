@@ -1,10 +1,11 @@
 import { type ARow, can, type Ctx, doctorName, doctors, doctorsFor, door, type DRow, log, patient, seesAllergies, settings, takeBack, treats, undoable, visit, visitSql, writes, tenantDoctor } from "./access";
-import { addDays, clock, date, type Db, type Id, type In, int, isDate, list, need, no, opt, str, weekday, yes } from "./kit";
+import { addDays, clock, date, dmy, type Db, type Id, type In, int, isDate, list, need, no, opt, str, weekday, yes } from "./kit";
+import { STATUS } from "./words";
 import { cover } from "./visits";
 
 // The diary: free times, bookings, check in, no-shows and leave.
 
-export const STATUS: Record<string, string> = { booked: "Booked", confirmed: "Confirmed", arrived: "Waiting", inroom: "In room", done: "Done", noshow: "No-show", cancelled: "Cancelled" };
+export { STATUS };
 const OPEN = ["booked", "confirmed", "arrived"];
 export interface SRow { id: number; name: string; mins: number; paise: number; rooms: number[]; machine: number | null; treatment: boolean; homeo: boolean; uses: { item: number; qty: number }[]; gst: number | null; active: boolean }
 export async function services(db: Db): Promise<SRow[]> {
@@ -213,14 +214,14 @@ export const diaryActs = {
       hit += (await c.db.get<{ n: number }>("select count(*) n from appts where doctor = ? and date = ? and start < ? and start + mins > ? and status in ('booked','confirmed','arrived')", d.id, on, start + mins, start))?.n ?? 0;
       await c.db.run("insert into blocks (doctor, date, start, mins, why) values (?,?,?,?,?)", d.id, on, start, mins, why);
     }
-    await log(c, "block", `Blocked ${d.short}, ${from}${to > from ? ` to ${to}` : ""}: ${why}`);
+    await log(c, "block", `Blocked ${d.short}, ${dmy(from)}${to > from ? ` to ${dmy(to)}` : ""}: ${why}`);
     return { say: hit ? `Blocked. ${hit} booked ${hit === 1 ? "visit needs" : "visits need"} a new time` : `${d.short} is blocked then` };
   }),
   "block.drop": door("book", async (c, i) => {
     const b = await c.db.get<{ doctor: number; date: string; why: string }>("select * from blocks where id = ?", int(i, "id")) ?? no("That block was not found.", 404);
     if (!(await doctorsFor(c)).some((d) => d.id === b.doctor) || (c.me.role !== "owner" && c.me.role !== "reception" && b.doctor !== c.me.id)) no("You can change only your own time.", 403);
     await c.db.run("delete from blocks where id = ?", int(i, "id"));
-    await log(c, "block", `Opened ${await doctorName(c.db, b.doctor)} on ${b.date}: ${b.why}`);
+    await log(c, "block", `Opened ${await doctorName(c.db, b.doctor)} on ${dmy(b.date)}: ${b.why}`);
     return { say: "That time is open again" };
   }),
   undo: door(null, async (c, i) => await takeBack(c, int(i, "id"))),

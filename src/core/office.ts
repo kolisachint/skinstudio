@@ -1,8 +1,9 @@
 import { can, type Ctx, DEFAULTS, doctors, doctorsFor, door, log, patient, put, rights, ROLE, type Role, type Settings, settings, visitSql } from "./access";
 import { addDays, clock, date, daysFrom, digits, dmy, type Id, type In, int, isDate, list, need, no, opt, pick, plural, str, strs, type Val, weekday, yes } from "./kit";
 import { cards, services, STATUS } from "./diary";
-import { advance, bills, closing, DUE, MODES } from "./bills";
-import { FLAG, items } from "./stock";
+import { advance, bills, closing, DUE } from "./bills";
+import { items } from "./stock";
+import { type Export, EXPORTS, FLAG, MODES } from "./words";
 import { KIND, years } from "./visits";
 
 // The owner's side: home figures, money out, reports, the team, settings, and one patient's data on request.
@@ -44,10 +45,6 @@ export async function report(c: Ctx, from: string, to: string) {
   };
 }
 
-const EXPORTS = {
-  bills: "Bills", payments: "Payments", visits: "Visits", patients: "Patients", stock: "Stock", expenses: "Money out and rent", leads: "Enquiries",
-} as const;
-export type Export = keyof typeof EXPORTS;
 /** Cells that start like a formula get a quote, so a spreadsheet does not run them. */
 const cell = (v: Val): string => { const s = v === null ? "" : typeof v === "number" ? String(v) : /^[=+\-@\t\r]/.test(v) ? `'${v}` : v; return /[",\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s; };
 async function sheet(c: Ctx, k: Export, from: string, to: string): Promise<{ head: string[]; rows: Val[][] }> {

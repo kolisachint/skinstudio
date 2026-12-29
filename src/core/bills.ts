@@ -1,12 +1,12 @@
 import { can, type Ctx, door, log, patient, settings } from "./access";
-import { addDays, addMonth, daysFrom, type Id, type In, inr, int, isDate, list, need, no, opt, pick, plural, str, yes } from "./kit";
+import { addDays, addMonth, daysFrom, dmy, type Id, type In, inr, int, isDate, list, need, no, opt, pick, plural, str, yes } from "./kit";
+import { MODES } from "./words";
 import { services } from "./diary";
 import { giveBack, items, saleWarning, take } from "./stock";
 import { member, packs, usedOf } from "./visits";
 
 // Bills, payments, packages and memberships. Numbers are never reused and nothing is deleted.
 
-export const MODES = ["UPI", "Cash", "Card", "Bank transfer"] as const;
 export interface NewLine { kind: "service" | "product" | "pack" | "member"; ref: Id | null; label: string; qty: number; paise: number; discount: number; gst: number | null }
 export interface Bill {
   id: string; patient: number; name: string; no: string; date: string; credit: number; cancelled: string | null; reason: string; total: number; paid: number; due: number; age: number; what: string;
@@ -175,14 +175,14 @@ export const billActs = {
     if (discount < 0 || discount * 100 > l.paise * limit) no(`Your login can give at most ${limit}% off. Ask the owner.`, 403);
     const id = await bill(c, p.id, [{ kind: "pack", ref: l.id, label: l.name, qty: 1, paise: l.paise, discount, gst: l.gst }]);
     await c.db.run("insert into packs (patient, plan, name, service, total, paise, expiry, invoice, sold) values (?,?,?,?,?,?,?,?,?)", p.id, l.id, l.name, l.service, l.sessions, l.paise - discount, addDays(c.now.date, l.days), id, c.now.date);
-    await log(c, "pack", `Sold ${l.name} to ${p.name}, ${id}`, p.id);
+    await log(c, "pack", `Sold the package ${l.name} to ${p.name}, ${id}`, p.id);
     return { say: `${l.name} is ready. Take the payment on ${id}`, id };
   }),
   "pack.extend": door("owner", async (c, i) => {
     const k = await c.db.get<{ id: number; patient: number; name: string; expiry: string; closed: string | null }>("select * from packs where id = ?", int(i, "id")) ?? no("That package was not found.", 404), why = need(i, "why", "Give a reason first.", 3), to = i["to"];
     if (!isDate(to) || to <= k.expiry || k.closed) return no("Choose a later date.");
     await c.db.run("update packs set expiry = ? where id = ?", to, k.id);
-    await log(c, "pack", `Extended ${k.name} from ${k.expiry} to ${to}: ${why}`, k.patient);
+    await log(c, "pack", `Extended the package ${k.name} from ${dmy(k.expiry)} to ${dmy(to)}: ${why}`, k.patient);
     return { say: "The package has more time" };
   }),
   /** Pays back what is left of a package: the money paid, less the sessions used at the package price. */
@@ -195,7 +195,7 @@ export const billActs = {
     // The rest of the bill is written down to the sessions that were used.
     await c.db.run("update invoices set credit = ? where id = ?", b.total - Math.max(used, b.paid - back), b.id);
     await c.db.run("update packs set closed = ? where id = ?", c.now.at, k.id);
-    await log(c, "refund", `Closed ${k.name}: ${plural(k.n, "session")} used, ${inr(back)} returned: ${why}`, k.patient);
+    await log(c, "refund", `Closed the package ${k.name}: ${plural(k.n, "session")} used, ${inr(back)} returned: ${why}`, k.patient);
     return { say: `The package is closed. Return ${inr(back)}` };
   }),
 

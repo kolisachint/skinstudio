@@ -1,12 +1,11 @@
 import { can, type Ctx, door, log, patient, reads, settings, type PRow, seesAllergies } from "./access";
 import { addDays, type Db, date, daysFrom, type Id, type In, int, list, need, no, opt, pick, plural, str, strs } from "./kit";
+import { FLAG, type Flag } from "./words";
 
 // Stock by batch. The earliest expiry goes first, expired stock is blocked, and every move is written down.
 
 export interface Batch { id: number; no: string; expiry: string; qty: number; supplier: string; cost: number; received: string }
 export interface Item { id: number; name: string; kind: string; unit: string; reorder: number; full: number; buy: number; paise: number; contains: string[]; potency: string; form: string; dose: string; gst: number | null; active: boolean; usable: number; flags: Flag[]; soonest: number | null }
-export type Flag = "expired" | "low" | "d30" | "d60" | "d90";
-export const FLAG: Record<Flag, string> = { expired: "Expired stock", low: "Low", d30: "Expires within 30 days", d60: "Expires within 60 days", d90: "Expires within 90 days" };
 
 export async function items(c: Ctx, where = "1"): Promise<Item[]> {
   const all = await c.db.all<{ item: number; expiry: string; qty: number }>("select item, expiry, qty from batches where qty > 0");

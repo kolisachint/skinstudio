@@ -1,9 +1,9 @@
 import { type Db, type Id, type In, list, no, type Now, type Row } from "./kit";
+import { ROLE, type Role } from "./words";
 
 // Who may see and do what. Every read and every action passes through here, on the server.
 
-export type Role = "owner" | "doctor" | "reception" | "staff" | "tenant";
-export const ROLE: Record<Role, string> = { owner: "Owner", doctor: "Doctor", reception: "Reception", staff: "Treatment staff", tenant: "Tenant doctor" };
+export { ROLE, type Role };
 export interface User { id: Id; name: string; role: Role }
 export interface Ctx { db: Db; me: User; now: Now }
 

@@ -205,7 +205,7 @@ export async function createApp(o: Options) {
     }
     const { c } = await signed(r), i = await body(r);
     if (pathname === "/api/get") return json(await get(str(i, "name", 60), c, inner(i)));
-    if (pathname === "/api/do") { const out = await act(str(i, "name", 60), c, inner(i)); changed(); return json(out ?? {}); }
+    if (pathname === "/api/do") { const name = str(i, "name", 60), out = await act(name, c, inner(i)); if (name !== "patient.opened") changed(); return json(out ?? {}); }
     if (pathname === "/api/backup") { const b = await makeBackup("by hand", owner(c)); changed(); return json({ say: "The backup is made and tested", ...b }); }
     if (pathname === "/api/backup-test") { owner(c); const t = await testBackup(str(inner(i), "file", 200)); changed(); return json({ say: `The backup opens: ${t.patients} patients and ${t.invoices} bills` }); }
     if (pathname === "/api/backup-password") {

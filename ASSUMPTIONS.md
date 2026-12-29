@@ -1,22 +1,55 @@
 # Assumptions
 
-## About the request
+Where the spec left something open, this is what the app does.
 
-- "Prototypes 3. Simple. Highly animated. Professional." I made three designs. Each one leads with one of the three words, and all three are animated and clickable.
-- The full app waits until one design is chosen.
-- Bun 1.5 with ahead-of-time compile replaces Vite, Node and Express. React and TypeScript stay.
-- The viewer follows the Inkuno 6.3 prototype: desktop and iPhone, light and dark, named screens.
+## The build
 
-## About the demo
+- Bun 1.5 with ahead-of-time compile replaces Vite, Node, Express and Prisma. React and TypeScript stay.
+- The data is in one SQLite file. All database calls go through one small door (`Db` in `src/core/kit.ts`), and the calls wait for an answer, so PostgreSQL needs one new adapter in `src/server/store.ts`, a PostgreSQL version of `schema.sql`, and a move of the data.
+- The app calls no outside service. WhatsApp opens with the text filled in, and a person presses send.
 
-- The clock is fixed at 11:40 AM on 29-12-2026, so everyone sees the same busy morning.
-- Three doctors, four rooms, four machines and 25 patients, all invented. Mobile numbers start with 00000.
-- Prices, treatment lengths, doses and allergies are examples, not advice.
-- The clinic opens 10 AM to 7 PM, closes on Sunday, and stops for lunch from 2:00 to 2:30 PM. The tenant doctor starts at 11 AM. Dr. Rohan is off on Thursday, and Dr. Meera on Monday and Wednesday.
-- A room and a doctor hold one patient at a time.
-- Undo works for check in, start, booking, moving, cancelling a visit, no-show and calls. The record keeps the step and the undo.
-- Degrees and registration numbers are invented. The owner is shown as a homeopath and Dr. Rohan as a dermatologist, so that the limits on each can be seen.
-- A prescription counts for 90 days when medicine is sold.
-- A patient belongs either to the clinic or to the tenant doctor. A patient of both is for the full build.
-- The tenant doctor bills their own patients.
-- Owner, doctor, tenant doctor and reception can sign in. One shared file decides what each receives and may do. It runs in the browser here, so it is not real protection. The full build runs the same file on the server.
+## Who sees what
+
+- The owner sees the time and the name of the tenant doctor's visits, not the notes. The owner can change this.
+- A clinic doctor sees all clinic patients. Only the visit's own doctor or the owner finishes a visit. The owner can change this.
+- Reception sees no allergies. When a product may not suit a patient, reception is told to ask the doctor. The owner can change this.
+- Treatment staff see today's treatments only, with allergies and without phone numbers. They log the session. The doctor checks it and finishes.
+- A patient belongs either to the clinic or to the tenant doctor. The tenant doctor bills their own patients.
+- Expenses, reports and exports are for the owner only.
+
+## The daily work
+
+- Statuses follow from what people do: Check in, Start, Finish. Nobody picks a status from a list.
+- A treatment starts only with a signed consent for that treatment. Under 18, the guardian signs.
+- Finishing a visit does the paperwork. It uses a package session, or a membership, or makes a bill. It takes the usual consumables from stock, earliest expiry first. It adds calls after 7 and 30 days.
+- A booking keeps one package session free. A package never goes below zero.
+- Undo works for 10 minutes for booking, moving, check in, start, cancelling a visit, calls and enquiries. Money, records and stock are corrected with a new entry, never undone.
+- A room, a doctor, a machine and a patient can each be in one place at a time.
+
+## Money
+
+- A bill made at the desk or by a visit gets the next number. Numbers have no gaps, and a cancelled bill keeps its own.
+- Prices include GST. The owner can change this. **No GST rate is set**: the spec asked for 0%, but a silent 0% could be wrong, so each price says "Not set" until the owner enters the rate from the CA. The sum is the same as with 0%.
+- Staff can give at most 5% off. The owner can change the limit.
+- A refund lowers the bill by the same amount. Closing a package keeps the share of the used sessions and returns the rest of what was paid.
+- An advance counts as collected on the day it comes in, not when it is used.
+- In reports, a refund lowers the billed amount on the day of the bill, and the collected amount on the day of the refund.
+- A membership month starts on the day of joining. A pause keeps the days that are left.
+
+## Medicine
+
+- A homeopath prescribes homeopathic medicines, and other doctors cannot. Each doctor's list of treatments is in Team.
+- A prescription needs the doctor's degree and registration number. Without both, nothing can be finalised.
+- A medicine sells only to a patient with a prescription for it from the last 90 days. The owner can change the days.
+
+## Privacy and records
+
+- The app writes down who opened a patient's file, once per person and day.
+- Personal data can be removed only when the last visit is older than the record years, 3 by default. Bills stay without the name. Lines in the record that name the person stay.
+- Photos are made smaller on the device, and the place and camera data that phones hide in them are dropped.
+
+## The demo
+
+- Three doctors, four rooms, four machines, 25 patients and two weeks of visits, all invented. Mobile numbers start with 00000. Photos are drawings.
+- Prices, treatment lengths, doses, allergies, degrees and consent texts are examples, not advice.
+- The demo day is the latest Tuesday, when every doctor is in.
