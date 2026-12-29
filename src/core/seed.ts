@@ -197,7 +197,7 @@ export async function demo(db: Db, now: Now, hash: (p: string) => string): Promi
     await db.run("insert into invoices (id, n, patient, date, at, by) values (?,?,?,?,?,4)", no, n, b.patient, b.date, `${b.date}T${hm}`);
     await db.run("insert into lines (invoice, kind, ref, label, qty, paise) values (?,?,?,?,1,?)", no, b.kind, b.ref, b.label, b.paise);
     if (b.paid) await db.run("insert into payments (invoice, patient, paise, mode, date, time, by) values (?,?,?,?,?,?,4)", no, b.patient, b.paid, b.mode, b.date, b.min);
-    b.link(no);
+    await b.link(no);
   }
   for (const o of old) await db.run("insert into pack_uses (pack, appt, at) values (?,?,?)", packId.get(o.patient) ?? 0, o.appt, `${T}T09:00`);
   for (const o of old) await db.run("update appts set pack = ? where id = ?", packId.get(o.patient) ?? 0, o.appt);

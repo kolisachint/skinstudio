@@ -7,7 +7,7 @@ import { FLAG, type Flag } from "./words";
 export interface Batch { id: number; no: string; expiry: string; qty: number; supplier: string; cost: number; received: string }
 export interface Item { id: number; name: string; kind: string; unit: string; reorder: number; full: number; buy: number; paise: number; contains: string[]; potency: string; form: string; dose: string; gst: number | null; active: boolean; usable: number; flags: Flag[]; soonest: number | null }
 
-export async function items(c: Ctx, where = "1"): Promise<Item[]> {
+export async function items(c: Ctx, where = "true"): Promise<Item[]> {
   const all = await c.db.all<{ item: number; expiry: string; qty: number }>("select item, expiry, qty from batches where qty > 0");
   return (await c.db.all(`select * from items where ${where} order by lower(name)`)).map((r) => {
     const mine = all.filter((b) => b.item === r["id"]), good = mine.filter((b) => b.expiry >= c.now.date), usable = good.reduce((t, b) => t + b.qty, 0);

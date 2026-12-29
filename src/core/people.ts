@@ -22,9 +22,9 @@ export interface Moment { key: string; date: string; time: number; kind: "visit"
 
 export const peopleGets = {
   patients: door("patients", async (c, i) => {
-    const q = str(i, "q", 80), d = digits(q), today = c.now.date, off = yes(i, "all") ? "1" : "p.active = 1";
-    const rows = await c.db.all<PRow & { due: number; here: string | null }>(`select p.*, (select a.status from appts a where a.patient = p.id and a.date = ? and a.status in ('arrived','inroom') limit 1) as here from patients p
-      where ${patientSql(c)} and ${off} and p.erased is null and (? = '' or lower(p.name) like ? or lower(p.no) like ? or (length(?) > 1 and replace(p.mobile, ' ', '') like ?))
+    const q = str(i, "q", 80), d = digits(q), today = c.now.date, off = yes(i, "all") ? "true" : "p.active = 1";
+    const rows = await c.db.all<PRow & { due: number; here: string | null }>(`select * from (select p.*, (select a.status from appts a where a.patient = p.id and a.date = ? and a.status in ('arrived','inroom') limit 1) as here from patients p
+      where ${patientSql(c)} and ${off} and p.erased is null and (? = '' or lower(p.name) like ? or lower(p.no) like ? or (length(?) > 1 and replace(p.mobile, ' ', '') like ?))) p
       order by here is null, (' ' || lower(p.name)) not like ?, p.name limit ?`, today, q, `%${q.toLowerCase()}%`, `%${q.toLowerCase()}%`, d, `%${d}%`, `% ${q.toLowerCase()}%`, Math.min(200, opt(i, "limit") ?? 60));
     const money = can(c, "money"), dues = money ? new Map((await bills(c, "due > 0")).reduce((m, b) => m.set(b.patient, (m.get(b.patient) ?? 0) + b.due), new Map<number, number>())) : new Map<number, number>();
     const n = (await c.db.get<{ n: number }>(`select count(*) n from patients p where ${patientSql(c)} and p.active = 1 and p.erased is null`))?.n ?? 0;

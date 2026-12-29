@@ -16,7 +16,7 @@ const PAID = "(select coalesce(sum(y.paise), 0) from payments y where y.invoice 
 export const DUE = `case when i.cancelled is null then ${TOTAL} - i.credit - ${PAID} else 0 end`;
 export async function bills(c: Ctx, where: string, ...p: (string | number)[]): Promise<Bill[]> {
   return (await c.db.all<Omit<Bill, "age"> & Record<string, never>>(`select * from (select i.id, i.n, i.patient, p.name, p.no, i.date, i.credit, i.cancelled, i.reason, ${TOTAL} as total, ${PAID} as paid, ${DUE} as due,
-    (select string_agg(l.label || case when l.qty > 1 then ' × ' || l.qty else '' end, ', ') from lines l where l.invoice = i.id) as what from invoices i join patients p on p.id = i.patient) where ${where}`, ...p))
+    (select string_agg(l.label || case when l.qty > 1 then ' × ' || l.qty else '' end, ', ' order by l.id) from lines l where l.invoice = i.id) as what from invoices i join patients p on p.id = i.patient) where ${where}`, ...p))
     .map((b) => ({ ...b, age: daysFrom(b.date, c.now.date) }));
 }
 export const duesOf = async (c: Ctx, p: Id): Promise<number> => (await bills(c, "patient = ? and due > 0", p)).reduce((t, b) => t + b.due, 0);

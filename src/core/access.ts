@@ -60,7 +60,7 @@ export function patientSql(c: Ctx, p = "p"): string {
   if (c.me.role === "tenant") return `${p}.tenant = ${c.me.id}`;
   if (c.me.role === "doctor") return `${p}.tenant is null`;
   if (c.me.role === "staff") return `${p}.tenant is null and exists (select 1 from appts x join services sv on sv.id = x.service where x.patient = ${p}.id and x.date = '${c.now.date}' and sv.treatment = 1)`;
-  return "1";
+  return "true";
 }
 export async function patient(c: Ctx, id: Id): Promise<PRow> {
   return await c.db.get<PRow>(`select p.* from patients p where p.id = ? and ${patientSql(c)}`, id) ?? no("That patient was not found.", 404);
@@ -90,7 +90,7 @@ export function visitSql(c: Ctx, a = "a"): string {
   if (c.me.role === "tenant") return `${a}.doctor = ${c.me.id}`;
   if (c.me.role === "doctor") return `not (${isTenant(a)})`;
   if (c.me.role === "staff") return `not (${isTenant(a)}) and ${a}.date = '${c.now.date}' and ${a}.service in (select id from services where treatment = 1)`;
-  return "1";
+  return "true";
 }
 export async function visit(c: Ctx, id: Id): Promise<ARow> {
   return await c.db.get<ARow>(`select a.* from appts a where a.id = ? and ${visitSql(c)}`, id) ?? no("That visit was not found.", 404);

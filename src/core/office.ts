@@ -76,7 +76,7 @@ export const officeGets = {
     const money = can(c, "money"), stock = can(c, "stock"), d = c.now.date;
     const flags = stock ? (await items(c, "active = 1")).filter((i) => i.flags.length && (c.me.role !== "reception" || i.kind !== "Consumable")) : [];
     return {
-      calls: can(c, "follow") ? await sum(c, `select count(*) n from follows f join patients p on p.id = f.patient where f.done is null and f.date <= ? and p.active = 1 and ${c.me.role === "tenant" ? `p.tenant = ${c.me.id}` : c.me.role === "doctor" ? "p.tenant is null" : "1"}`, d) : 0,
+      calls: can(c, "follow") ? await sum(c, `select count(*) n from follows f join patients p on p.id = f.patient where f.done is null and f.date <= ? and p.active = 1 and ${c.me.role === "tenant" ? `p.tenant = ${c.me.id}` : c.me.role === "doctor" ? "p.tenant is null" : "true"}`, d) : 0,
       collected: money ? (await closing(c, d)).collected : 0, dues: money ? await sum(c, `select coalesce(sum(x), 0) n from (select ${DUE} as x from invoices i) where x > 0`) : 0,
       stock: flags.slice(0, 6).map((i) => ({ id: i.id, name: i.name, say: FLAG[i.flags[0] ?? "low"] })), alerts: flags.length,
       leads: can(c, "leads") ? await sum(c, "select count(*) n from leads where next <= ? and status not in ('converted','lost')", d) : 0,

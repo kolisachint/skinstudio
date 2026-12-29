@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "bun run web && bun run site && DEMO=1 bun src/server/main.ts",
-    "clinic": "bun run web && bun run site && bun src/server/main.ts",
+    "start": "bun run web && bun run site && DEMO=1 bun scripts/pg.ts bun src/server/main.ts",
+    "clinic": "bun run web && bun run site && bun scripts/pg.ts bun src/server/main.ts",
     "web": "bun scripts/web.ts",
     "site": "bun scripts/site.ts",
     "site:dev": "bun scripts/site.ts dev",

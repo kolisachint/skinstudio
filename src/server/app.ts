@@ -1,53 +1,52 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { brotliCompressSync, constants } from "node:zlib";
 import { type Ctx, log, put, type Role, settings, type User } from "../core/access";
 import { act, get } from "../core/api";
-import { type In, No, no, type Now, nowAt, str } from "../core/kit";
+import { type Db, type In, No, no, type Now, nowAt, str } from "../core/kit";
 import { openLink, useLink, webRequest } from "../core/links";
 import { crypt } from "../core/office";
 import { base, demo, DEMO_LOGINS, DEMO_PASSWORD, demoShift } from "../core/seed";
 import { type Site } from "./site";
-import { backup, BadBackup, existsSync, openStore, type Store, unpack, wipe } from "./store";
+import { backup, BadBackup, check, replace, rows } from "./backup";
+import { demoIn, makeTables, MIXED, numbers, openStore } from "./store";
 
 // Logins, sessions, live updates and backups. Every request for data passes `signed` first.
 
 crypt.hash = (p) => Bun.password.hashSync(p, { algorithm: "argon2id", memoryCost: 19_456, timeCost: 2 });
 crypt.same = (p, h) => { try { return Bun.password.verifySync(p, h); } catch { return false; } };
 
-export interface Options { dir: string; demo: boolean; page?: string; site?: Site | null; clock?: () => number; trustProxy?: boolean }
+/** `url` is the app's own login, `owner` the one that makes the tables. Without them, DATABASE_URL and DATABASE_OWNER_URL count. */
+export interface Options { dir: string; demo: boolean; url?: string; owner?: string; page?: string; site?: Site | null; clock?: () => number; trustProxy?: boolean }
 const DAY = 86_400_000, WINDOW = 15 * 60_000, LONGEST = 12 * 3_600_000, KEEP = 14;
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
 export async function createApp(o: Options) {
-  const clock = o.clock ?? Date.now, file = join(o.dir, o.demo ? "demo.db" : "clinic.db"), vault = join(o.dir, o.demo ? "demo-backups" : "backups");
-  let db: Store = openStore(file), shift = 0;
+  const clock = o.clock ?? Date.now, vault = join(o.dir, o.demo ? "demo-backups" : "backups"), url = o.url ?? process.env["DATABASE_URL"], maker = o.url ? o.owner : process.env["DATABASE_OWNER_URL"];
+  if (maker) await makeTables({ owner: maker, url, demo: o.demo });
+  const db = await openStore(url);
+  let shift = 0;
   const now = (): Now => nowAt(clock() + shift);
   const live = new Set<{ hash: string; send: (s: string) => unknown; end: () => void }>();
   const changed = () => { for (const l of live) void l.send("changed"); };
   const setupCode = process.env["SETUP_CODE"] ?? randomBytes(4).toString("hex");
 
-  async function fill(): Promise<void> {
-    if (o.demo) {
-      shift = demoShift(clock());
-      await db.tx(async (t) => { await demo(t, now(), crypt.hash); await put(t, "shift", shift); await put(t, "backupPass", "demo-backup-password"); });
-    } else await db.tx((t) => base(t, false));
-  }
-  async function begin(): Promise<void> {
-    if (!await db.get("select 1 from rooms")) await fill();
+  const fill = async (t: Db): Promise<void> => {
+    if (!o.demo) return await base(t, false);
+    shift = demoShift(clock());
+    await demo(t, now(), crypt.hash); await put(t, "shift", shift); await put(t, "backupPass", "demo-backup-password");
+  };
+  try {
+    await db.change(async (q, t) => { const was = await demoIn(q); if (was === !o.demo) throw MIXED(o.demo); if (was === null) { await numbers(q, true); await fill(t); } });
     shift = o.demo ? (await settings(db)).shift : 0;
-  }
-  await begin();
+  } catch (e) { await db.close(); throw e; }
   let demoDay = now().date;
-  /** While the file is swapped, requests are asked to wait. */
+  /** While the data is replaced, requests are asked to wait. */
   let busy = false;
-  async function swap(change: () => void): Promise<void> {
-    busy = true;
-    try { await db.alone(async () => { db.close(); change(); db = openStore(file); }); } finally { busy = false; }
-  }
-  async function restart(): Promise<void> { await swap(() => wipe(file)); await fill(); demoDay = now().date; for (const l of [...live]) l.end(); }
+  const alone = async (f: () => Promise<void>): Promise<void> => { busy = true; try { await f(); } finally { busy = false; } };
+  async function restart(): Promise<void> { await alone(() => db.change(async (q, t) => { await q.unsafe("select demo_wipe()"); await numbers(q, true); await fill(t); })); demoDay = now().date; for (const l of [...live]) l.end(); }
 
   // ---------- sessions ----------
   const cookie = (r: Request) => new Bun.CookieMap(r.headers.get("cookie") ?? "").get("ss") ?? "";
@@ -84,36 +83,37 @@ export async function createApp(o: Options) {
   }
 
   // ---------- backups ----------
+  const SHORT = { nightly: "night", "by hand": "hand", "before a restore": "before" };
   const nameNow = (how: string) => `${o.demo ? "demo" : "clinic"}-${now().at.replace(/[:T]/g, "-")}-${how}-${randomBytes(2).toString("hex")}.skbak`;
-  async function makeBackup(how: "by hand" | "nightly", who: Ctx | null): Promise<{ file: string; bytes: number }> {
-    const pass = (await settings(db)).backupPass || no("Set a backup password first."), name = nameNow(how === "nightly" ? "night" : "hand"), path = join(vault, name);
+  async function makeBackup(how: "by hand" | "nightly" | "before a restore", who: Ctx | null, spare = ""): Promise<{ file: string; bytes: number }> {
+    const pass = (await settings(db)).backupPass || spare || no("Set a backup password first."), name = nameNow(SHORT[how]);
     if (who) await log(who, "backup", "Made a backup");
-    const bytes = backup(db, path, pass);
+    const bytes = await backup(db, join(vault, name), pass, o.demo);
     await db.run("insert into backups (at, file, bytes, how) values (?,?,?,?)", now().at, name, bytes, how);
-    await testBackup(name);
+    await testBackup(name, pass);
     // Old nightly copies go. Copies made by hand stay.
     const night = (await db.all<{ id: number; file: string }>("select id, file from backups where how = 'nightly' order by id desc")).slice(KEEP);
     for (const b of night) { rmSync(join(vault, b.file), { force: true }); await db.run("delete from backups where id = ?", b.id); }
     return { file: name, bytes };
   }
   /** Opens the copy, checks it and counts what is inside. A backup nobody has opened is only a hope. */
-  async function testBackup(name: string): Promise<{ patients: number; invoices: number }> {
-    const tmp = join(vault, `test-${randomBytes(4).toString("hex")}.db`);
-    try { const r = unpack(join(vault, name), tmp, (await settings(db)).backupPass); await db.run("update backups set tested = ? where file = ?", now().at, name); return r; } finally { wipe(tmp); }
+  async function testBackup(name: string, pass = ""): Promise<{ patients: number; invoices: number }> {
+    const r = await check(join(vault, name), pass || (await settings(db)).backupPass);
+    await db.run("update backups set tested = ? where file = ?", now().at, name);
+    return r;
   }
   async function restore(from: string, pass: string, who: Ctx): Promise<{ say: string }> {
-    const next = `${file}.next`;
-    wipe(next);
-    const got = unpack(from, next, pass), me = who.me, list = await db.all<{ at: string; file: string; bytes: number; how: string; tested: string | null }>("select * from backups order by id");
-    const keep = join(vault, `before-restore-${now().at.replace(/[:T]/g, "-")}.db`), hash = await db.all<{ hash: string; user: number; created: number; seen: number }>("select * from sessions where user = ?", me.id);
-    mkdirSync(vault, { recursive: true });
-    await swap(() => { renameSync(file, keep); wipe(file); renameSync(next, file); });
+    const got = await check(from, pass), me = who.me, known = got.users.get(me.id);
+    if (got.demo !== o.demo) throw new BadBackup(got.demo ? "This is a backup of the demo. It does not belong in a real clinic." : "The demo takes only its own backups.");
+    // Today's data stays on the server, encrypted, in case the wrong backup was chosen.
+    if (await db.get("select 1 from patients")) await makeBackup("before a restore", null, pass);
+    const mine = await db.all<{ hash: string; user: number; created: number; seen: number }>("select * from sessions where user = ?", me.id), what = `Restored a backup with ${got.patients} patients and ${got.invoices} bills`;
+    await alone(() => replace(db, rows(from, pass), { at: now().at, who: known ? me.id : 1, act: "restore", what }, async (t) => {
+      for (const b of await t.all<{ id: number; file: string }>("select id, file from backups")) if (!existsSync(join(vault, b.file))) await t.run("delete from backups where id = ?", b.id);
+      // The person who restored stays signed in, when the restored data knows them.
+      if (known?.active && known.role === "owner") for (const h of mine) await t.run("insert into sessions (hash, user, created, seen) values (?,?,?,?)", h.hash, h.user, h.created, h.seen);
+    }));
     shift = o.demo ? (await settings(db)).shift : 0;
-    await db.run("delete from sessions"); await db.run("delete from backups");
-    for (const b of list) if (existsSync(join(vault, b.file))) await db.run("insert into backups (at, file, bytes, how, tested) values (?,?,?,?,?)", b.at, b.file, b.bytes, b.how, b.tested);
-    // The person who restored stays signed in, when the restored data knows them.
-    if (await db.get("select 1 from users where id = ? and role = 'owner' and active = 1", me.id)) for (const h of hash) await db.run("insert into sessions (hash, user, created, seen) values (?,?,?,?)", h.hash, h.user, h.created, h.seen);
-    await log({ db, me: (await db.get("select 1 from users where id = ?", me.id)) ? me : { ...me, id: 1 }, now: now() }, "restore", `Restored a backup with ${got.patients} patients and ${got.invoices} bills`);
     demoDay = now().date;
     return { say: `Restored: ${got.patients} patients and ${got.invoices} bills` };
   }
@@ -171,7 +171,7 @@ export async function createApp(o: Options) {
     if (r.method === "GET") {
       // With a website, it stands at the front and the app moves to /app. Without one, the app answers at both.
       if (pathname === "/app" || pathname === "/app/" || (pathname === "/" && !o.site)) return home(r);
-      if (pathname === "/healthz") return await db.get("select 1") ? new Response("ok") : new Response("no", { status: 503 });
+      if (pathname === "/healthz") return await db.get("select 1").then(() => new Response("ok"), () => new Response("no", { status: 503 }));
       if (pathname === "/api/events") return await events(r);
       if (pathname.startsWith("/api/backup/")) {
         const c = owner((await signed(r)).c), b = await db.get<{ file: string }>("select file from backups where file = ?", decodeURIComponent(pathname.slice(12))) ?? no("That backup was not found.", 404);
@@ -243,5 +243,5 @@ export async function createApp(o: Options) {
       return json({ error: "Something went wrong and nothing was saved. Try again." }, 500);
     }
   }
-  return { answer, tick, setupCode, needsSetup: async () => !await db.get("select 1 from users"), get db() { return db; }, now, close: () => { for (const l of live) l.end(); db.close(); }, sizes: () => (existsSync(vault) ? readdirSync(vault).map((f) => [f, statSync(join(vault, f)).size] as const) : []) };
+  return { answer, tick, setupCode, needsSetup: async () => !await db.get("select 1 from users"), db, now, close: async () => { for (const l of [...live]) l.end(); await db.close(); }, sizes: () => (existsSync(vault) ? readdirSync(vault).map((f) => [f, statSync(join(vault, f)).size] as const) : []) };
 }
