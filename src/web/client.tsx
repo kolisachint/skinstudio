@@ -37,7 +37,7 @@ export interface Note { id: number; say: string; bad: boolean; undo?: number }
 export type Panel =
   | { kind: "visit"; id: number } | { kind: "finish"; id: number } | { kind: "session"; id: number } | { kind: "consent"; patient: number; what: string; service?: number; back?: Panel }
   | { kind: "person"; id: number } | { kind: "edit"; id: number } | { kind: "new"; name?: string; then?: "book" } | { kind: "rx"; patient: number; fix?: number } | { kind: "rxview"; id: number } | { kind: "photo"; patient: number } | { kind: "compare"; patient: number }
-  | { kind: "book"; who?: number; doctor?: number; date?: string; start?: number; walkin?: boolean } | { kind: "block"; doctor?: number; date?: string }
+  | { kind: "book"; who?: number; doctor?: number; date?: string; start?: number; walkin?: boolean; plan?: number; service?: number; back?: Panel } | { kind: "block"; doctor?: number; date?: string }
   | { kind: "bill"; id: string } | { kind: "sell"; who?: number; item?: number } | { kind: "packsell"; who?: number } | { kind: "pack"; id: number; patient: number } | { kind: "advance"; patient: number }
   | { kind: "item"; id: number } | { kind: "stockin"; item?: number } | { kind: "itemedit"; id?: number }
   | { kind: "lead"; id?: number } | { kind: "convert"; id: number } | { kind: "message"; lead?: number; patient?: number; name: string; mobile: string } | { kind: "send" } | { kind: "call"; patient?: number } | { kind: "refer" } | { kind: "join"; who?: number }

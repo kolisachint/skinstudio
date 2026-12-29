@@ -107,6 +107,8 @@ export interface Card {
   next: { word: string; ask: "consent" | "finish" | "session" | null } | null; hold: string | null; logged: boolean;
   /** Why it was cancelled, what reception heard from a late patient, and the other time the patient asked for. */
   why: string; coming: string; wants: string;
+  /** The patient did not agree to the treatment. The person still stops at the desk. */
+  refused: boolean;
   /** The desk is done and the patient has gone home. */
   away: boolean;
   /** Minutes after the booked start while nobody has checked in. */
@@ -134,7 +136,7 @@ export async function cards(c: Ctx, where: string, ...p: (string | number)[]): P
       service: a.service, what: a.what, treatment: a.treatment === 1, date: a.date, start: a.start, mins: a.mins, status: a.status, walkin: a.walkin === 1, began: a.began, invoice: can(c, "money") ? a.invoice : null, due: can(c, "money") ? a.due : 0,
       mine: a.doctor === c.me.id, next: await next(c, a), logged: a.logged === 1,
       hold: other ? (other.room === a.room ? `${other.name} is in the ${a.roomName.toLowerCase()}` : `${a.short} is with ${other.name}`) : null,
-      why: a.refused === 1 && !await reads(c, a) ? "Did not agree to the treatment" : a.why, coming: a.coming, wants: a.wants, away: a.away !== null, lateMins: soon ? Math.max(0, c.now.min - a.start) : 0, ready: a.status === "inroom" && a.treatment === 1 && a.logged === 1,
+      why: a.refused === 1 && !await reads(c, a) ? "Did not agree to the treatment" : a.why, coming: a.coming, wants: a.wants, refused: a.refused === 1, away: a.away !== null, lateMins: soon ? Math.max(0, c.now.min - a.start) : 0, ready: a.status === "inroom" && a.treatment === 1 && a.logged === 1,
       expected: soon || (a.date === c.now.date && a.status === "arrived") ? expect(a, here, late.get(a.doctor) ?? 0, c.now.min) : null, plan: a.planned !== null && sees ? await slip(c.db, a.planned) : null,
     };
   }));
