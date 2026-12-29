@@ -14,6 +14,7 @@ function lex(sql: string): Tok[] {
     if (m[1] !== undefined) { glued = false; continue; }
     const k = m[2] !== undefined ? "str" : m[3] !== undefined ? "name" : m[4] !== undefined ? "word" : m[5] !== undefined ? "num" : m[6] !== undefined ? "?" : "op", last = out.at(-1);
     if (glued && last && ((k === "str" && last.k === "word") || (last.k === "num" && (k === "word" || m[0] === ".")))) throw new BadSql(`Write plain words and whole numbers, not ${last.s}${m[0]}`);
+    if (glued && last?.s === "-" && m[0].startsWith(">")) throw new BadSql("Lists are kept as text. Open them in the app with list().");
     out.push({ k, s: m[0], glued });
     glued = true;
   }
