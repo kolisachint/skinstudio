@@ -1,6 +1,7 @@
 import { type Ctx, put } from "./access";
-import { addDays, addMonth, type Db, type Now, nowAt, weekday } from "./kit";
+import { addDays, addMonth, type Db, dmy, type Now, nowAt, weekday } from "./kit";
 import { overlaps } from "./diary";
+import { call } from "./flow";
 import { makeLink } from "./links";
 import { clinic, doctors, machines, rooms, staff } from "../content/clinic";
 import { products } from "../content/products";
@@ -230,6 +231,16 @@ export async function demo(db: Db, now: Now, hash: (p: string) => string): Promi
     ["Kavya Rao", 101, "Laser hair removal", "Social media", "new", 0, 1, 0], ["Nikhil Desai", 102, "HIFU", "BNI", "contacted", 0, 0, -2], ["Sana Mirza", 103, "Hydrafacial", "WhatsApp", "booked", 1, 1, -4], ["Rohit Kale", 104, "Tattoo fading", "Google", "new", 1, 0, -1],
     ["Prachi Naik", 105, "Acne", "IT camp", "visited", 3, 1, -9], ["Amol Jagtap", 106, "Hair thinning", "IT camp", "lost", null, 0, -20], ["Zoya Khan", 23, "Dark circles", "WhatsApp", "converted", null, 1, -24], ["Tanvi Rane", 15, "Uneven tone", "IT camp", "converted", null, 0, -12],
   ] as const) await db.run("insert into leads (name, mobile, interest, source, status, next, offers, made, by, patient) values (?,?,?,?,?,?,?,?,4,?)", name, `00000 ${String(n).padStart(5, "0")}`, interest, source, status, next === null ? null : d(next), offers, `${d(made)}T12:00`, status === "converted" ? n : null);
+  // One wish from the website, with the day that the person would like.
+  await db.run("insert into leads (name, mobile, interest, source, status, next, note, made, by, service, day, part) values ('Ira Sawant', '00000 00108', 'Hydrafacial', 'Website', 'new', ?, ?, ?, null, ?, ?, 'Morning')", T, `Would like ${weekday(d(7))} ${dmy(d(7))}, morning`, `${T}T09:20`, HYDRA, d(7));
+  // Who is still at the desk: Sunita has a prescription, money due and a plan, and Kiran had a package session. Everyone else who is done has gone home.
+  await db.run("update appts set away = date || 'T18:30' where status = 'done' and date < ?", T); await db.run("update appts set away = ? where id = ?", `${T}T10:32`, id.get(1) ?? 0); await db.run("update appts set away = ? where id = ?", `${T}T11:36`, id.get(4) ?? 0);
+  await call(db, 3, "book", "Follow-up visit is due. Book it", d(12), String(await db.run("insert into nexts (patient, appt, service, date, by, made) values (3, ?, ?, ?, 1, ?)", id.get(3) ?? 0, HOMEO, d(14), `${T}T11:20`)));
+  // Mihir asked on his private page for another time.
+  const wants = `${weekday(d(3)).slice(0, 3)} ${dmy(d(3))}, morning`;
+  await db.run("update appts set wants = ? where id = ?", wants, id.get(12) ?? 0); await call(db, 12, "move", `Asks for another time: ${wants}`, T, String(id.get(12) ?? 0));
+  // Everyone who has been here before was asked about allergies then.
+  await db.run("update patients set asked = since || 'T11:10', asked_by = coalesce(tenant, 1) where id in (select patient from appts where status = 'done')");
   await db.run("insert into referrals (doctor, name, mobile, note, date, patient, by) values (3, 'Meenal Gokhale', '00000 00022', 'Asked about dry skin care', ?, 22, 4)", d(-27));
   await db.run("insert into referrals (doctor, name, mobile, note, date, by) values (3, 'Harish Pol', '00000 00107', 'Interested in laser', ?, 4)", d(-3));
   for (const [kind, cat, payee, paise, mode, on_, note] of [

@@ -208,7 +208,7 @@ export const peopleActs = {
     if (f.done) no("This call is done already.");
     const result = i["result"] ? pick(i, "result", ["fine", "book", "problem", "none"], "Choose how the call ended.") : "", note = result === "problem" ? need(i, "note", "Write what the problem is.", 3).slice(0, 1000) : str(i, "note", 1000);
     // The doctor who saw this patient last hears about a problem. Nobody asks themself.
-    const last = result === "problem" ? await c.db.get<{ id: number; doctor: number }>("select a.id, a.doctor from appts a join users u on u.id = a.doctor where a.patient = ? and a.status = 'done' and u.active = 1 order by a.date desc, a.start desc, a.id desc", p.id) : undefined, to = p.tenant ?? last?.doctor ?? null;
+    const last = result === "problem" ? await c.db.get<{ id: number; doctor: number }>("select a.id, a.doctor from appts a join users u on u.id = a.doctor where a.patient = ? and a.status = 'done' and u.active = 1 order by a.date desc, coalesce(a.began, a.start) desc, a.id desc", p.id) : undefined, to = p.tenant ?? last?.doctor ?? null;
     const say = result === "problem" ? (to === c.me.id ? `The problem of ${p.name} is written down` : `${to ? await doctorName(c.db, to) : "The owner"} hears about the problem of ${p.name}`) : `Call to ${p.name} is done`;
     return await undoable(c, "follows", f.id, say, async () => {
       await c.db.run("update follows set done = ?, by = ?, result = ?, note = ? where id = ?", c.now.at, c.me.id, result, note, f.id);
