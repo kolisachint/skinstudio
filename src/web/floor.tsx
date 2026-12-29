@@ -1,10 +1,11 @@
 import { LayoutGroup, motion, type PanInfo } from "motion/react";
-import { type ReactNode, useRef } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import type { Card } from "../core/diary";
-import { clock, initials, inr, plural } from "../core/kit";
-import { type App, useApp, useGet, useNow, useOnce } from "./client";
+import { initials, inr, plural } from "../core/kit";
+import { type App, useApp, useGet, useNow, useOnce, useSend } from "./client";
 import { Count, Empty, fine, first, springy, useNarrow, Wait } from "./bits";
 import { Icon, type IconName } from "./icons";
+import { arriving, asksSay, atDesk, deskLine, lateBy, owes, printed, seenAt, span, unfinishedFor } from "./steps";
 
 // Today: the clinic as a live floor. People are tokens, and every change is a movement you can follow.
 
@@ -17,7 +18,7 @@ export function step(app: App, a: Card): void {
   else if (n.ask === "session") app.open({ kind: "session", id: a.id });
   else void app.do(a.status === "arrived" ? "visit.start" : "visit.arrive", { id: a.id });
 }
-type Zone = "door" | "wait" | "desk" | `room-${number}`;
+type Zone = "door" | "wait" | "desk" | "home" | `room-${number}`;
 const under = (i: PanInfo, what: string) => document.elementsFromPoint(i.point.x - window.scrollX, i.point.y - window.scrollY).map((e) => e.closest<HTMLElement>(`[${what}]`)).find(Boolean);
 export { under };
 
@@ -28,45 +29,71 @@ export function Token({ a, sub, onOpen, onDrop, tiny = false }: { a: Card; sub: 
       onDrag={(_, i) => { moved.current = true; const hit = under(i, "data-zone"); clear(hit); hit?.classList.add("over"); }}
       onDragEnd={(_, i) => { const z = under(i, "data-zone")?.dataset["zone"]; clear(); if (z) onDrop?.(z as Zone); setTimeout(() => { moved.current = false; }, 60); }}
       onClick={() => { if (!moved.current) onOpen(); }} aria-label={tiny ? a.name : undefined}>
-      <span className="face">{initials(a.name)}{a.flag && !tiny && <i className="flag" title="Has an allergy" />}</span>
-      {!tiny && <span className="who"><b>{a.name}</b><span>{sub}</span></span>}
+      <span className="face">{initials(a.name)}{a.flag && !tiny && <i className="flag" title="Has an allergy" />}{a.wants && !tiny && <i className="wish" title="Wants another time"><Icon n="clock" size={16} /></i>}</span>
+      {!tiny && <span className="who"><b>{a.name}</b><span>{sub}{a.wants && <span className="sr">, wants another time</span>}</span></span>}
     </motion.button>
   );
 }
+/** At the desk: one short word about what comes next. Only someone who owes nothing needs a closer look. */
+function DeskToken({ a, due, ...rest }: { a: Card; due: number; onOpen: () => void; onDrop: (z: Zone) => void }) {
+  const d = useGet(due > 0 ? null : "desk", { appt: a.id }).data;
+  return <Token a={a} sub={deskLine({ due, refused: a.refused, rx: d?.rx.filter((x) => !printed.has(x.id)).length ?? 0, plan: a.plan !== null })} {...rest} />;
+}
+/** The newest request from the website. It is the first thing that reception sees. */
+function Asking() {
+  const { can, open, go } = useApp(), h = useGet("home").data, r = h?.request, narrow = useNarrow();
+  if (!h || !r || !can("desk")) return null;
+  return <section className="asking" data-part="Website request" aria-label="Request from the website"><p><b>{r.name} asks for {r.what}</b><span>{r.wish}</span></p>
+    {h.requests > 1 && <button className="btn small ghost" aria-label={`All ${h.requests} requests`} onClick={() => go("more/leads")}>{narrow ? `All ${h.requests}` : "All requests"}</button>}<button className="btn small" aria-label={`Confirm the request of ${r.name}`} onClick={() => open({ kind: "confirm", lead: r.id })}>Confirm</button></section>;
+}
 /** Small things that wait for this person. Each one opens the place where it is done. */
-function useToDo(): { icon: IconName; say: string; go: () => void }[] {
-  const { go } = useApp(), { data: h } = useGet("home");
+function useToDo(): { icon: IconName; say: string; go: () => void; hot: boolean }[] {
+  const { go, can, open } = useApp(), { data: h } = useGet("home"), left = unfinishedFor(useGet(can("book") ? "unfinished" : null).data ?? [], can("desk") || !can("session")).length;
   if (!h) return [];
-  const list: [boolean, IconName, string, () => void][] = [
-    [h.unconfirmed > 0, "diary", `${plural(h.unconfirmed, "visit")} to confirm`, () => go(`time/${h.next}`)],
+  // A request from the website stands above the floor already, so only several of them are a thing to do.
+  const web = h.requests, leads = Math.max(0, h.leads - web), list: [boolean, IconName, string, () => void, boolean?][] = [
+    [h.asks + h.answered > 0, "people", `${h.urgent > 0 ? "Urgent: " : ""}${asksSay(h.asks, h.answered)}`, () => open({ kind: "asks" }), h.urgent > 0],
+    [web > 1, "people", plural(web, "website request"), () => go("more/leads")],
+    [left > 0, "alert", `${plural(left, "visit")} not finished`, () => open({ kind: "unfinished" })],
     [h.calls > 0, "calls", plural(h.calls, "call") + " to make", () => go("more/calls")],
-    [h.leads > 0, "people", plural(h.leads, "enquiry", "enquiries"), () => go("more/leads")],
+    [h.unconfirmed > 0, "diary", `${plural(h.unconfirmed, "visit")} to confirm`, () => go(`time/${h.next}`)],
+    [leads > 0, "people", plural(leads, "enquiry", "enquiries"), () => go("more/leads")],
     [h.ending > 0, "alert", `${plural(h.ending, "package")} ending`, () => go("more/packages")],
     [h.alerts > 0, "stock", plural(h.alerts, "stock alert"), () => go("stock")],
     [h.setup.length > 0, "alert", `${h.setup.length} to set up`, () => go("more/settings")],
   ];
-  return list.filter((x) => x[0]).map(([, icon, say, f]) => ({ icon, say, go: f }));
+  return list.filter((x) => x[0]).map(([, icon, say, f, hot = false]) => ({ icon, say, go: f, hot }));
 }
 /** One quiet row above the floor: a new walk-in, and how much else waits. */
 function Nudges() {
-  const { can, open } = useApp(), list = useToDo(), show = useNarrow() ? (list.length === 1 ? 1 : 0) : list.length > 4 ? 3 : list.length, rest = list.length - show;
+  const { can, open } = useApp(), list = useToDo(), narrow = useNarrow(), show = narrow ? (list.length === 1 ? 1 : 0) : list.length > 4 ? 3 : list.length, rest = list.length - show, asked = Boolean(useGet("home").data?.request), hot = !show && list.some((x) => x.hot);
   if (!list.length && !can("book")) return null;
   return <div className="nudges" data-part="To do">
-    {can("book") && <button className="nudge add" onClick={() => open({ kind: "book", walkin: true })}><Icon n="plus" size={20} />Walk-in</button>}
-    {list.slice(0, show).map((x) => <button key={x.say} className="nudge" onClick={x.go}><Icon n={x.icon} size={20} />{x.say}</button>)}
-    {rest > 0 && <button className="nudge" onClick={() => open({ kind: "todo" })}><Icon n="check" size={20} />{show ? `${rest} more to do` : `${plural(rest, "thing")} to do`}</button>}</div>;
+    {can("book") && <button className={`nudge ${asked ? "" : "add"}`} onClick={() => open({ kind: "book", walkin: true })}><Icon n="plus" size={20} />Walk-in</button>}
+    {list.slice(0, show).map((x) => <button key={x.say} className={`nudge ${x.hot ? "hot" : ""}`} onClick={x.go}><Icon n={x.icon} size={20} />{narrow && x.hot ? "Urgent question" : x.say}</button>)}
+    {rest > 0 && <button className={`nudge ${hot ? "hot" : ""}`} onClick={() => open({ kind: "todo" })}><Icon n={hot ? "alert" : "check"} size={20} />{show ? `${rest} more to do` : `${hot ? "Urgent, " : ""}${hot ? rest : plural(rest, "thing")} to do`}</button>}</div>;
 }
 export function ToDo() {
   const list = useToDo();
-  return <><h2>To do</h2>{list.length === 0 && <Empty>Nothing waits for you.</Empty>}<div className="rows">{list.map((x) => <button key={x.say} className="row" onClick={x.go}><Icon n={x.icon} size={22} /><span className="say"><b>{x.say}</b></span><Icon n="next" size={20} /></button>)}</div></>;
+  return <><h2>To do</h2>{list.length === 0 && <Empty>Nothing waits for you.</Empty>}<div className="rows">{list.map((x) => <button key={x.say} className={`row ${x.hot ? "hot" : ""}`} onClick={x.go}><Icon n={x.icon} size={22} /><span className="say"><b>{x.say}</b></span><Icon n="next" size={20} /></button>)}</div></>;
+}
+/** A doctor says how late they are. Reception and everyone who waits then see later times. */
+export function Running() {
+  const app = useApp(), me = app.me.id, date = useNow().date, late = useGet("day", { date }).data?.late[me] ?? 0, [on, setOn] = useState(false), [busy, run] = useSend();
+  if (!app.can("clinical") || !app.me.doctors.some((d) => d.id === me)) return null;
+  const say = (mins: number) => run(async () => { if (await app.do("doctor.late", { mins })) setOn(false); });
+  return <span className="chips running" role="group" aria-label="How late you are">{on ? <>{[10, 20, 30, 45].map((n) => <button type="button" key={n} disabled={busy} aria-pressed={late === n} onClick={() => say(n)}>{n} minutes</button>)}<button type="button" onClick={() => setOn(false)}>Close</button></>
+    : <>{late > 0 && <button type="button" disabled={busy} onClick={() => say(0)}>On time again</button>}<button type="button" onClick={() => setOn(true)}>{late > 0 ? `You are ${span(late)} late` : "I am running late"}</button></>}</span>;
 }
 export function Floor() {
-  const app = useApp(), { me, can, open } = app, now = useNow(), q = useGet("day", { date: now.date }), h = useGet("home"), t = q.data?.visits ?? [], money = can("money"), intro = useOnce("floor");
-  const at = (...s: string[]) => t.filter((a) => s.includes(a.status)), booked = at("booked", "confirmed"), wait = at("arrived"), done = at("done"), desk = done.filter((a) => a.due > 0), home = done.filter((a) => a.due <= 0);
-  const show = (a: Card) => () => open({ kind: "visit", id: a.id });
+  const app = useApp(), { me, can, open } = app, now = useNow(), q = useGet("day", { date: now.date }), h = useGet("home"), t = q.data?.visits ?? [], money = can("money"), intro = useOnce("floor"), front = can("desk"), bills = useGet(front ? "money" : null, { date: now.date }).data?.open ?? [], call = me.settings.lateCall;
+  const at = (...s: string[]) => t.filter((a) => s.includes(a.status)), booked = at("booked", "confirmed"), wait = at("arrived"), done = at("done"), desk = front ? t.filter(atDesk) : [], home = done.filter((a) => (front ? a.away : a.due <= 0)), behind = me.doctors.filter((d) => q.data?.late[d.id]);
+  const show = (a: Card) => () => open({ kind: "visit", id: a.id }), expect = (a: Card) => () => open(can("book") && lateBy(a, now.min, call) ? { kind: "late", appt: a.id } : { kind: "visit", id: a.id });
   const drop = (a: Card) => (z: Zone) => {
     if (z === "door" || (z === "wait" && a.status === "arrived") || (z === `room-${a.room}` && a.status === "inroom")) return;
     const early = a.status === "booked" || a.status === "confirmed";
+    if (atDesk(a)) { if (z === "home") void app.do("visit.away", { id: a.id }); else if (z !== "desk") app.tell(`Move ${a.name} to Gone home when they leave.`, true); return; }
+    if (z === "home") { app.tell(a.status === "inroom" ? `To finish ${a.name}, move the token to the desk.` : `${a.name} has not been seen yet. Tap the name to cancel or move the visit.`, true); return; }
     if (z === "wait" && early) { step(app, a); return; }
     if (z === "desk" && a.status === "inroom") { if (a.next) step(app, a); else app.tell(`Only ${a.short} can finish this visit.`, true); return; }
     if (z === `room-${a.room}` && a.status === "arrived") { if (a.next) step(app, a); else app.tell(a.hold ?? `${a.short} starts this visit.`, true); return; }
@@ -74,16 +101,17 @@ export function Floor() {
     app.tell(a.status === "inroom" ? `To finish ${a.name}, move the token to the desk.` : `${a.name} is booked for the ${a.roomName.toLowerCase()}.`, true);
   };
   return (
-    <Wait q={q}><Nudges /><LayoutGroup>
+    <Wait q={q}><Asking /><Nudges /><LayoutGroup>
       <motion.div className="floor" initial={intro ? { opacity: 0, y: 24 } : false} animate={{ opacity: 1, y: 0 }}>
-        <section className="zone door" data-part="Arriving" data-zone="door"><h2>Arriving <Count value={booked.length} /></h2><div className="lane">{booked.map((a) => <Token key={a.id} a={a} sub={`${clock(a.start)}${a.status === "confirmed" ? " ✓" : a.start < now.min - 15 ? ", late" : ""}`} onOpen={show(a)} onDrop={drop(a)} />)}{booked.length === 0 && <Empty>Nobody else is booked today</Empty>}</div></section>
-        <section className="zone wait" data-part="Waiting" data-zone="wait"><h2>Waiting <Count value={wait.length} /></h2><div className="lane">{wait.map((a) => <Token key={a.id} a={a} sub={`For ${a.roomName.toLowerCase()}`} onOpen={show(a)} onDrop={drop(a)} />)}{wait.length === 0 && <Empty>Nobody is waiting</Empty>}</div></section>
+        <section className="zone door" data-part="Arriving" data-zone="door"><h2>Arriving <Count value={booked.length} /></h2><div className="lane">{booked.map((a) => <Token key={a.id} a={a} sub={arriving(a, now.min, call)} onOpen={expect(a)} onDrop={drop(a)} />)}{booked.length === 0 && <Empty>Nobody else is booked today</Empty>}</div></section>
+        <section className="zone wait" data-part="Waiting" data-zone="wait"><h2>Waiting <Count value={wait.length} /></h2>{behind.map((d) => <p className="behind" key={d.id}>{d.id === me.id ? "You are" : `${d.short} is`} {span(q.data?.late[d.id] ?? 0)} late</p>)}<div className="lane">{wait.map((a) => <Token key={a.id} a={a} sub={seenAt(a, now.min)} onOpen={show(a)} onDrop={drop(a)} />)}{wait.length === 0 && <Empty>Nobody is waiting</Empty>}</div></section>
         <div className="rooms" data-part="Rooms">{me.rooms.map((r) => { const a = at("inroom").find((x) => x.room === r.id); return <Room key={r.id} room={r} a={a} now={now.min} next={wait.find((x) => x.room === r.id)} token={a ? <Token key={a.id} a={a} sub={a.what} onOpen={show(a)} onDrop={drop(a)} /> : null} />; })}</div>
-        <section className="zone desk" data-part="To pay" data-zone="desk"><h2>{money ? "To pay" : "Desk"} {money && <Count value={desk.length} />}</h2><div className="lane">{desk.map((a) => <Token key={a.id} a={a} sub={`${inr(a.due)} due`} onOpen={() => (a.invoice ? open({ kind: "bill", id: a.invoice }) : open({ kind: "visit", id: a.id }))} />)}{desk.length === 0 && <Empty>{money ? "All paid up" : fine && can("clinical") ? "Drop a person here to finish the visit" : me.role === "tenant" ? "You bill your own patients" : "Reception takes the payment"}</Empty>}</div></section>
-        <section className="zone home" data-part="Gone home"><h2>Gone home <Count value={home.length} /></h2><div className="pile">{home.map((a) => <Token key={a.id} a={a} sub="" tiny onOpen={show(a)} />)}</div>
+        {front ? <section className="zone desk" data-part="Desk" data-zone="desk"><h2>Desk <Count value={desk.length} /></h2><div className="lane">{desk.map((a) => <DeskToken key={a.id} a={a} due={Math.max(a.due, owes(bills, a.patient, now.date))} onOpen={() => open({ kind: "desk", appt: a.id })} onDrop={drop(a)} />)}{desk.length === 0 && <Empty>Nobody is at the desk</Empty>}</div></section>
+          : <section className="zone desk" data-part="Desk" data-zone="desk"><h2>Desk</h2><div className="lane"><Empty>{fine && can("clinical") ? "Drop a person here to finish the visit" : me.role === "tenant" ? "You bill your own patients" : "Reception takes the payment"}</Empty></div></section>}
+        <section className="zone home" data-part="Gone home" {...(front ? { "data-zone": "home" } : {})}><h2>Gone home <Count value={home.length} /></h2><div className="pile">{home.map((a) => <Token key={a.id} a={a} sub="" tiny onOpen={show(a)} />)}</div>
           {money && h.data && <p className="sum"><Count value={h.data.collected} money /><span>collected today</span></p>}</section>
       </motion.div>
-      <p className="tip">{fine ? "Drag a person to the next place, or tap to see more." : "Tap a person to see more."} <Key /></p>
+      <p className="tip">{fine ? "Drag a person to the next place, or tap to see more." : "Tap a person to see more."}<Running /><Key /></p>
     </LayoutGroup></Wait>
   );
 }
