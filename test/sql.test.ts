@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { SQL } from "bun";
-import { type Ctx } from "../src/core/access";
-import { acts, gets } from "../src/core/api";
+import { type Ctx, put } from "../src/core/access";
+import { acts, get, gets } from "../src/core/api";
 import { bills } from "../src/core/bills";
 import { cards } from "../src/core/diary";
-import { type Db, nowAt } from "../src/core/kit";
+import { type Db, nowAt, type Val } from "../src/core/kit";
+import { demo } from "../src/core/seed";
 import { items } from "../src/core/stock";
 import { readSchema, translate } from "../src/server/sql";
 import { schema } from "../src/server/store";
@@ -96,6 +97,20 @@ test("every read and every action answers every role on PostgreSQL, with a resul
   } finally { console.error = speak; }
   expect(broken).toEqual([]);
 }, 60_000);
+
+test("the browser's small database gives the same answers as PostgreSQL to every read", async () => {
+  const raw = new (await (await import("sql.js/dist/sql-asm.js")).default()).Database(), d = await clinic(), now = d.app.now();
+  const rows = (s: string, p: Val[]) => { const q = raw.prepare(s); try { q.bind(p); const out: Record<string, Val>[] = []; while (q.step()) out.push(q.getAsObject() as Record<string, Val>); return out; } finally { q.free(); } };
+  const small: Db = { all: async (s, ...p) => rows(s, p) as never, get: async (s, ...p) => rows(s, p)[0] as never, run: async (s, ...p) => { raw.run(s, p); return Number(rows("select last_insert_rowid() as id", [])[0]?.["id"]); }, tx: async (f) => await f(small) };
+  try {
+    raw.exec(readFileSync("src/core/schema.sql", "utf8")); await demo(small, now, (p) => p); await put(small, "backupPass", "x"); await put(small, "shift", 0);
+    const i = { patient: 3, service: 3, doctor: 2, date: now.date, from: "2026-12-01", to: now.date, q: "a", by: "doctor", all: true, kind: "treatment" };
+    for (const [id, role] of [[1, "owner"], [2, "doctor"], [4, "reception"], [5, "staff"], [3, "tenant"]] as [number, Role][]) for (const name of Object.keys(gets)) for (const of of [3, 8, "INV-0230"]) {
+      const ask = (db: Db) => get(name, { db, now, me: { id, name: "", role } }, { ...i, id: of }).then((v) => JSON.parse(JSON.stringify(v ?? null)) as unknown, (e: Error) => e.message);
+      expect([name, role, of, await ask(small)]).toEqual([name, role, of, await ask(d.app.db)]);
+    }
+  } finally { raw.close(); await d.stop(); }
+}, 30_000);
 
 const say = (sql: string, kinds = "") => translate(sql, kinds, schema.facts).text;
 test("the small differences are turned into PostgreSQL's words", () => {

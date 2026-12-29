@@ -51,7 +51,7 @@
 
 - 19 server tests on PostgreSQL through real logins: the seven checks from the spec, every read and step refused to every role without the right, consent, prescriptions, refunds, stock against its ledger, undo, sign-in limits, nightly backup, export and removal of one person's data.
 - 11 tests of the website: every link and file, page weight, sample marks, forbidden words, the request form, private links with wrong codes, limits, and the server that hands it out.
-- 18 tests of the database: every query, every read and step as every role, the record against change by the app and by the owner, two servers that book, bill and finish at the same moment, a backup compared table by table, damaged backups, a move to another server, later columns, lost connections, and the move from the older app's SQLite file.
+- 19 tests of the database: every query, every read and step as every role, the same answers from the browser's SQLite and PostgreSQL to every read, the record against change by the app and by the owner, two servers that book, bill and finish at the same moment, a backup compared table by table, damaged backups, a move to another server, later columns, lost connections, and the move from the older app's SQLite file.
 - Every page of the website looked at in Chromium on phone and desktop width, in light and dark.
 - Every module clicked through in Chromium at laptop, tablet and phone size, in light and dark, with full and reduced motion.
 - The compiled program on Linux x64. The Arm version was built and started in an emulator, not on a real Arm server.
