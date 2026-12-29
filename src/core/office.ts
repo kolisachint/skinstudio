@@ -1,12 +1,12 @@
 import { ONE_DUE } from "./flow";
-import { can, type Ctx, DEFAULTS, doctors, doctorsFor, door, log, patient, put, rights, ROLE, type Role, type Settings, settings, visitSql } from "./access";
+import { can, type Ctx, DEFAULTS, doctors, doctorsFor, door, hush, log, patient, put, rights, ROLE, type Role, type Settings, settings, visitSql } from "./access";
 import { addDays, clock, date, daysFrom, digits, dmy, type Id, type In, int, isDate, list, need, no, opt, pick, plural, str, strs, type Val, weekday, yes } from "./kit";
 import { cards, services, STATUS } from "./diary";
 import { advance, bills, closing, DUE } from "./bills";
 import { items } from "./stock";
-import { type Export, EXPORTS, FLAG, MODES } from "./words";
+import { DEMO_PASSWORD, type Export, EXPORTS, FLAG, MODES } from "./words";
 import { KIND, years } from "./visits";
-import { askCounts } from "./asks";
+import { askCounts, firstAsks, handOver } from "./asks";
 
 // The owner's side: home figures, money out, reports, the team, settings, and one patient's data on request.
 
@@ -85,7 +85,10 @@ export const officeGets = {
       ending: money ? await sum(c, "select count(*) n from packs k join invoices i on i.id = k.invoice where i.cancelled is null and k.closed is null and k.expiry between ? and ? and k.total > (select count(*) from pack_uses u where u.pack = k.id and u.reversed is null)", d, addDays(d, 30)) : 0,
       unconfirmed: can(c, "book") ? await sum(c, `select count(*) n from appts a where a.date = ? and a.status = 'booked' and ${visitSql(c)}`, await nextOpen(c)) : 0, next: await nextOpen(c),
       setup: can(c, "owner") ? await gaps(c) : [],
-      ...await askCounts(c), request: can(c, "desk") ? await newest(c) : null, requests: can(c, "desk") ? await sum(c, "select count(*) n from leads where status = 'new' and by is null") : 0,
+      ready: can(c, "clinical") ? await sum(c, "select count(*) n from appts a join services s on s.id = a.service where a.doctor = ? and a.date = ? and a.status = 'inroom' and s.treatment = 1 and exists (select 1 from treatments t where t.appt = a.id)", c.me.id, d) : 0,
+      // Booked people in a time when the doctor is away now. The first such doctor, so one tap leads to the list.
+      blocked: can(c, "desk") ? await c.db.get<{ doctor: number; n: number }>("select a.doctor, count(*) n from appts a where a.date >= ? and a.status in ('booked','confirmed','arrived') and exists (select 1 from blocks b where b.doctor = a.doctor and b.date = a.date and a.start < b.start + b.mins and a.start + a.mins > b.start) group by a.doctor order by a.doctor", d) ?? null : null,
+      ...await askCounts(c), waiting: await firstAsks(c), request: can(c, "desk") ? await newest(c) : null, requests: can(c, "desk") ? await sum(c, "select count(*) n from leads where status = 'new' and by is null") : 0,
     };
   }),
   report: door("owner", async (c, i) => await report(c, ...range(c, i))),
@@ -93,8 +96,10 @@ export const officeGets = {
   referrals: door("leads", async (c) => await c.db.all<{ id: number; doctor: number; short: string; name: string; mobile: string; note: string; date: string; patient: number | null; flyer: string | null; offer: string; sample: string; visits: number; paise: number }>(`select r.*, d.short, (select count(*) from appts a where a.patient = r.patient and a.date >= r.date and a.status not in ('cancelled','noshow')) as visits,
     coalesce((select sum(y.paise) from payments y where y.patient = r.patient and y.date >= r.date and y.mode <> 'Advance'), 0) as paise from referrals r join doctors d on d.id = r.doctor order by r.id desc`)),
   audit: door("owner", async (c, i) => {
-    const q = str(i, "q", 80), before = opt(i, "before") ?? Number.MAX_SAFE_INTEGER;
-    return await c.db.all<{ id: number; at: string; who: string; act: string; what: string }>("select a.id, a.at, coalesce(u.name, 'Outside the clinic') as who, a.act, a.what from audit a left join users u on u.id = a.who where a.id < ? and (? = '' or lower(a.what) like ? or lower(u.name) like ?) order by a.id desc limit 60", before, q, `%${q.toLowerCase()}%`, `%${q.toLowerCase()}%`);
+    // A tenant doctor's patients: the owner reads who did what, but not the words, also not by searching for them.
+    const all = (await settings(c.db)).ownerTenantNotes, q = str(i, "q", 80), before = opt(i, "before") ?? Number.MAX_SAFE_INTEGER;
+    return (await c.db.all<{ id: number; at: string; who: string; act: string; what: string; tenant: number | null }>("select a.id, a.at, coalesce(u.name, 'Outside the clinic') as who, a.act, a.what, p.tenant from audit a left join users u on u.id = a.who left join patients p on p.id = a.patient where a.id < ? and (? = '' or lower(a.what) like ? or lower(u.name) like ?) order by a.id desc limit 60", before, q, `%${q.toLowerCase()}%`, `%${q.toLowerCase()}%`))
+      .map(({ tenant, ...l }) => ({ ...l, what: tenant === null || all ? l.what : hush(l.act, l.what) })).filter((l) => `${l.what}\n${l.who}`.toLowerCase().includes(q.toLowerCase()));
   }),
   team: door("owner", async (c) => {
     const d = new Map((await doctors(c.db)).map((x) => [x.id, x]));
@@ -199,12 +204,14 @@ export const officeActs = {
     const isDoc = role !== "reception" && role !== "staff";
     if (id && !active && await c.db.get("select 1 from appts where doctor = ? and date >= ? and status in ('booked','confirmed','arrived','inroom')", id, c.now.date)) no("This doctor still has booked visits. Move them first.");
     if (old && (old.role === "tenant") !== (role === "tenant") && await c.db.get("select 1 from appts where doctor = ? union select 1 from patients where tenant = ?", id, id)) no("This person has visits as it is. Make a new login for the new role.");
-    if ((await settings(c.db)).demo && fresh) no("Demo logins keep their password.");
-    const pass = id === null || fresh ? crypt.hash(password(i, "password")) : null;
-    const uid = id ?? await c.db.run("insert into users (name, login, pass, role, must_change) values (?,?,?,?,1)", name, login, pass ?? "", role);
+    if (id && (await settings(c.db)).demo && fresh) no("Demo logins keep their password.");
+    // Everyone in the demo has the same password, a new person too.
+    const trial = (await settings(c.db)).demo, pass = trial ? (id === null ? crypt.hash(DEMO_PASSWORD) : null) : id === null || fresh ? crypt.hash(password(i, "password")) : null;
+    const uid = id ?? await c.db.run("insert into users (name, login, pass, role, must_change) values (?,?,?,?,?)", name, login, pass ?? "", role, trial ? 0 : 1);
     if (id) await c.db.run("update users set name = ?, login = ?, role = ?, active = ? where id = ?", name, login, role, active ? 1 : 0, id);
     if (id && pass) await c.db.run("update users set pass = ?, must_change = 1 where id = ?", pass, id);
     if (id && (pass || !active || old?.role !== role)) await c.db.run("delete from sessions where user = ?", id);
+    if (old?.active === 1 && (!active || old.role !== role)) await handOver(c.db, uid, old.role);
     if (isDoc) {
       const start = opt(i, "start") ?? 600, stop = opt(i, "stop") ?? 1140, known = (await services(c.db)).map((s) => s.id);
       if (stop <= start) no("The day ends before it starts.");
@@ -212,7 +219,7 @@ export const officeActs = {
       await c.db.run("insert into doctors (short, qual, reg, system, does, off, start, stop, tone, id) values (?,?,?,?,?,?,?,?,?,?) on conflict (id) do update set short=excluded.short, qual=excluded.qual, reg=excluded.reg, system=excluded.system, does=excluded.does, off=excluded.off, start=excluded.start, stop=excluded.stop, tone=excluded.tone", ...f, uid);
     }
     await log(c, "team", `${id ? "Changed" : "Added"} the login of ${name}, ${ROLE[role].toLowerCase()}${!active ? ", switched off" : ""}${id && pass ? ", new password" : ""}`);
-    return { say: `${name} is saved` };
+    return { say: id === null && trial ? `${name} is saved and can sign in with the demo password` : `${name} is saved` };
   }),
 
   // ---------- settings ----------
@@ -293,6 +300,14 @@ export const officeActs = {
   "patient.erase": door("owner", async (c, i) => {
     const p = await patient(c, int(i, "id")), why = need(i, "why", "Give a reason first.", 3), s = await settings(c.db), last = (await c.db.get<{ d: string | null }>("select max(d) d from (select max(date) d from appts where patient = ? union select max(date) from payments where patient = ? union select max(date) from invoices where patient = ?)", p.id, p.id, p.id))?.d;
     if (last && daysFrom(last, c.now.date) < s.recordYears * 365) no(`The clinic must keep this record until ${dmy(addDays(last, s.recordYears * 365))}. You can close the file now.`);
+    // Whom the tenant doctor sent over stands on two more lists, without a link to this file. A file of the clinic's own stays the clinic's.
+    if (p.tenant !== null) {
+      await c.db.run("update leads set status = 'lost', next = null, name = 'Removed', mobile = '', interest = '', note = '', service = null, day = null, part = '' where source = 'Tenant doctor' and patient is null and name = ? and mobile = ?", p.name, p.mobile);
+      await c.db.run("update referrals set name = 'Removed', mobile = '', note = '' where doctor = ? and patient is null and name = ? and mobile = ?", p.tenant, p.name, p.mobile);
+    }
+    // The stock list says what a thing was used for, and the last steps can hold whole rows.
+    await c.db.run("update moves set why = case when kind = 'sale' then 'Sold' else 'Used in a visit' end where kind in ('sale','use') and (ref in (select id from invoices where patient = ?) or ref in (select 'visit-' || cast(id as text) from appts where patient = ?))", p.id, p.id);
+    await c.db.run("delete from undos where (tbl = 'appts' and row in (select id from appts where patient = ?)) or (tbl = 'follows' and row in (select id from follows where patient = ?)) or (tbl = 'leads' and row in (select id from leads where patient = ? or name = 'Removed'))", p.id, p.id, p.id);
     await c.db.run("update patients set name = 'Removed', mobile = '', alt = '', dob = null, age = null, age_on = null, address = '', job = '', employer = '', allergies = '[]', history = '', concern = '', referrer = '', guardian = '', active = 0, erased = ? where id = ?", c.now.at, p.id);
     await c.db.run("update photos set data = '', removed = coalesce(removed, ?) where patient = ?", c.now.at, p.id);
     await c.db.run("update consents set signer = 'Removed', signature = '' where patient = ?", p.id);
@@ -323,11 +338,11 @@ async function file(c: Ctx, id: Id): Promise<string> {
   const p = await c.db.get("select * from patients where id = ?", id) ?? no("That patient was not found.", 404), s = await settings(c.db), own = p["tenant"] === null || s.ownerTenantNotes;
   const table = (title: string, head: string[], rows: unknown[][]) => rows.length ? `<h2>${h(title)}</h2><table><tr>${head.map((x) => `<th>${h(x)}`).join("")}</tr>${rows.map((r) => `<tr>${r.map((x) => `<td>${h(x)}`).join("")}</tr>`).join("")}</table>` : "";
   const facts: [string, unknown][] = [["Patient ID", p["no"]], ["Name", p["name"]], ["Mobile", p["mobile"]], ["Other mobile", p["alt"]], ["Date of birth", p["dob"] ? dmy(String(p["dob"])) : ""], ["Age", years(p, c.now.date)], ["Gender", p["gender"]], ["Address", p["address"]], ["Occupation", p["job"]], ["Employer", p["employer"]], ["Heard of us from", p["source"]], ["Referred by", p["referrer"]], ["Guardian", p["guardian"]], ["Allergies", own ? list<string>(p["allergies"]).join(", ") : ""], ["Medical history", own ? p["history"] : ""], ["Main concern", own ? p["concern"] : ""], ["Patient since", dmy(String(p["since"]))], ["Paid in advance", await advance(c, id) / 100 || ""]];
-  const visits = await Promise.all((await cards(c, "a.patient = ?", id)).map(async (a) => { const t = own ? await c.db.get("select * from treatments where appt = ?", a.id) : undefined, x = await c.db.get<{ note: string; why: string; wants: string }>("select note, why, wants from appts where id = ?", a.id), n = [x?.why, x?.wants, own ? x?.note : ""].filter(Boolean).join("; "); return [dmy(a.date), clock(a.start), a.what, a.short, STATUS[a.status], [t?.["area"], t?.["energy"], t?.["pulse"], t?.["passes"], t?.["shots"], t?.["skin"], t?.["adverse"], t?.["note"], n].filter(Boolean).join("; ")]; }));
+  const visits = await Promise.all((await cards(c, "a.patient = ?", id)).map(async (a) => { const t = own ? await c.db.get("select * from treatments where appt = ?", a.id) : undefined, x = await c.db.get<{ note: string; why: string; wants: string }>("select note, why, wants from appts where id = ?", a.id), n = [own ? x?.why : "", x?.wants, own ? x?.note : ""].filter(Boolean).join("; "); return [dmy(a.date), clock(a.start), a.what, a.short, STATUS[a.status], [t?.["area"], t?.["energy"], t?.["pulse"], t?.["passes"], t?.["shots"], t?.["skin"], t?.["adverse"], t?.["note"], n].filter(Boolean).join("; ")]; }));
   const rx = own ? (await c.db.all<{ at: string; version: number; diagnosis: string; advice: string; lines: string }>("select * from rx where patient = ? order by id", id)).map((x) => [dmy(x.at), x.version, x.diagnosis, list<{ name: string; dose: string }>(x.lines).map((l) => `${l.name}: ${l.dose}`).join("; "), x.advice]) : [];
-  const calls = (await c.db.all<{ date: string; why: string; done: string | null; result: string; note: string }>("select date, why, done, result, note from follows where patient = ? order by date, id", id)).map((x) => [dmy(x.date), x.why, x.done ? dmy(x.done) : "", x.result, own ? x.note : ""]);
+  const calls = (await c.db.all<{ date: string; why: string; kind: string; done: string | null; result: string; note: string }>("select date, why, kind, done, result, note from follows where patient = ? order by date, id", id)).map((x) => [dmy(x.date), own || x.kind !== "own" ? x.why : "", x.done ? dmy(x.done) : "", x.result, own ? x.note : ""]);
   const plans = own ? (await c.db.all<{ made: string; name: string; sessions: number; date: string | null; status: string }>("select n.made, s.name, n.sessions, n.date, n.status from nexts n join services s on s.id = n.service where n.patient = ? order by n.id", id)).map((x) => [dmy(x.made), x.name, x.sessions, x.date ? dmy(x.date) : "", x.status]) : [];
   const asks = own ? (await c.db.all<{ made: string; kind: string; say: string; answer: string }>("select made, kind, say, answer from asks where patient = ? order by id", id)).map((x) => [dmy(x.made), ASKED[x.kind], x.say, x.answer]) : [];
   const photos = own ? await c.db.all<{ date: string; area: string; angle: string; stage: string; data: string }>("select * from photos where patient = ? and removed is null order by date", id) : [];
-  return `<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${h(p["no"])}</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:900px;margin:24px auto;padding:0 16px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #bbb;padding:6px 10px;text-align:left;vertical-align:top}img{max-width:280px}</style><h1>${h(s.clinic)}: your data</h1><p>Made on ${dmy(c.now.date)}. This is everything the clinic keeps about you${own ? "" : ", except the notes of your own doctor. Ask that doctor for them"}.</p>${table("You", ["What", "Value"], facts.filter((f) => f[1]))}${table("Visits", ["Date", "Time", "Treatment", "Doctor", "Status", "Record"], visits)}${table("Prescriptions", ["Date", "Version", "Diagnosis", "Medicines", "Advice"], rx)}${table("What the doctor planned next", ["Date", "Treatment", "Sessions", "From", "Status"], plans)}${table("Calls", ["Day", "About", "Called on", "Result", "Note"], calls)}${table("Questions in the team about you", ["Date", "About", "Question", "Answer"], asks)}${table("Bills", ["Bill", "Date", "For", "Total ₹", "Paid ₹", "Due ₹"], (await bills(c, "patient = ? order by n", id)).map((b) => [b.id, dmy(b.date), b.what, b.total / 100, b.paid / 100, b.cancelled ? "Cancelled" : b.due / 100]))}${table("Consents", ["Date", "For", "Signed by", "Withdrawn"], (await c.db.all<{ at: string; kind: string; signer: string; withdrawn: string | null }>("select * from consents where patient = ? order by id", id)).map((x) => [dmy(x.at), KIND[x.kind], x.signer, x.withdrawn ? dmy(x.withdrawn) : ""]))}${table("Who opened or changed your file", ["When", "Who", "What"], (await c.db.all<{ at: string; who: string; what: string }>("select a.at, coalesce(u.name, 'Outside the clinic') as who, a.what from audit a left join users u on u.id = a.who where a.patient = ? order by a.id", id)).map((a) => [`${dmy(a.at)} ${a.at.slice(11)}`, a.who, a.what]))}${photos.map((f) => `<figure><img src="${h(f.data)}" alt=""><figcaption>${h(`${f.stage}, ${dmy(f.date)}, ${f.area}, ${f.angle}`)}</figcaption></figure>`).join("")}</html>`;
+  return `<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${h(p["no"])}</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:900px;margin:24px auto;padding:0 16px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #bbb;padding:6px 10px;text-align:left;vertical-align:top}img{max-width:280px}</style><h1>${h(s.clinic)}: your data</h1><p>Made on ${dmy(c.now.date)}. This is everything the clinic keeps about you${own ? "" : ", except the notes of your own doctor. Ask that doctor for them"}.</p>${table("You", ["What", "Value"], facts.filter((f) => f[1]))}${table("Visits", ["Date", "Time", "Treatment", "Doctor", "Status", "Record"], visits)}${table("Prescriptions", ["Date", "Version", "Diagnosis", "Medicines", "Advice"], rx)}${table("What the doctor planned next", ["Date", "Treatment", "Sessions", "From", "Status"], plans)}${table("Calls", ["Day", "About", "Called on", "Result", "Note"], calls)}${table("Questions in the team about you", ["Date", "About", "Question", "Answer"], asks)}${table("Bills", ["Bill", "Date", "For", "Total ₹", "Paid ₹", "Due ₹"], (await bills(c, "patient = ? order by n", id)).map((b) => [b.id, dmy(b.date), b.what, b.total / 100, b.paid / 100, b.cancelled ? "Cancelled" : b.due / 100]))}${table("Consents", ["Date", "For", "Signed by", "Withdrawn"], (await c.db.all<{ at: string; kind: string; what: string | null; signer: string; withdrawn: string | null }>("select s.at, s.kind, v.name as what, s.signer, s.withdrawn from consents s left join services v on v.id = s.service where s.patient = ? order by s.id", id)).map((x) => [dmy(x.at), x.what ? `${KIND[x.kind]}: ${x.what}` : KIND[x.kind], x.signer, x.withdrawn ? dmy(x.withdrawn) : ""]))}${table("Who opened or changed your file", ["When", "Who", "What"], (await c.db.all<{ at: string; who: string; act: string; what: string }>("select a.at, coalesce(u.name, 'Outside the clinic') as who, a.act, a.what from audit a left join users u on u.id = a.who where a.patient = ? order by a.id", id)).map((a) => [`${dmy(a.at)} ${a.at.slice(11)}`, a.who, own ? a.what : hush(a.act, a.what)]))}${photos.map((f) => `<figure><img src="${h(f.data)}" alt=""><figcaption>${h(`${f.stage}, ${dmy(f.date)}, ${f.area}, ${f.angle}`)}</figcaption></figure>`).join("")}</html>`;
 }

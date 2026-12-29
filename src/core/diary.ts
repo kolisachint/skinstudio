@@ -1,7 +1,8 @@
 import { type ARow, can, type Ctx, doctorName, doctors, doctorsFor, door, type DRow, log, patient, reads, seesAllergies, settings, takeBack, treats, undoable, visit, visitSql, writes, tenantDoctor } from "./access";
 import { addDays, clock, date, dmy, type Db, type Id, type In, int, isDate, list, need, no, opt, str, weekday, yes } from "./kit";
 import { STATUS } from "./words";
-import { call, freePlan, openDay, settle, type Slip, slip, takePlan } from "./flow";
+import { quiet } from "./asks";
+import { call, freePlan, openDay, planFor, settle, type Slip, slip, takePlan } from "./flow";
 import { cover } from "./visits";
 
 // The diary: free times, bookings, check in, no-shows and leave.
@@ -92,7 +93,9 @@ export async function add(c: Ctx, w: Wish, status: string, walkin = 0): Promise<
   const r = await undoable(c, "appts", null, say, async () => {
     await log(c, "book", `Booked ${p.name}, ${sv.name}, ${when(c, w.date, w.start)}`, p.id);
     const id = await c.db.run("insert into appts (patient, doctor, room, machine, service, date, start, mins, status, walkin, pack, by) values (?,?,?,?,?,?,?,?,?,?,?,?)", p.id, w.doctor, f.room, sv.machine, sv.id, w.date, w.start, sv.mins, status, walkin, pack?.id ?? null, c.me.id);
-    if (w.plan) await takePlan(c, w.plan, p.id, sv.id, id);
+    // Without a word about a plan, the booking still belongs to the one that is open for this treatment.
+    const plan = w.plan ?? await planFor(c.db, p.id, sv.id);
+    if (plan) await takePlan(c, plan, p.id, sv.id, id);
     // Nobody needs to call about a visit that was missed or cancelled when the same thing is booked again.
     await c.db.run("delete from follows where patient = ? and kind in ('missed','cancelled') and done is null and ref in (select cast(a.id as text) from appts a where a.patient = ? and a.service = ?)", p.id, p.id, sv.id);
     return id;
@@ -126,7 +129,9 @@ const CARD = `select a.*, p.name, p.no, p.tenant, p.allergies, d.short, d.tone, 
   from appts a join patients p on p.id = a.patient join doctors d on d.id = a.doctor join rooms r on r.id = a.room join services s on s.id = a.service`;
 export async function cards(c: Ctx, where: string, ...p: (string | number)[]): Promise<Card[]> {
   const rows = await c.db.all<Joined>(`${CARD} where ${visitSql(c)} and ${where} order by a.date, a.start, a.id`, ...p);
-  const here = await c.db.all<Here>("select a.id, a.doctor, a.room, a.start, a.mins, a.began, a.status, p.name from appts a join patients p on p.id = a.patient where a.date = ? and a.status in ('arrived','inroom') order by a.start, a.id", c.now.date);
+  // Everyone who is here or still comes today, and when the doctors are not free. Only today has a waiting line.
+  const here = rows.some((r) => r.date === c.now.date) ? await c.db.all<Here>("select a.id, a.doctor, a.room, a.start, a.mins, a.began, a.status, p.name from appts a join patients p on p.id = a.patient where a.date = ? and a.status in ('booked','confirmed','arrived','inroom') order by a.start, a.id", c.now.date) : [];
+  const gone = here.length ? [...await c.db.all<Gap>("select doctor, start, mins from blocks where date = ? order by start, id", c.now.date), ...await c.db.all<Gap>("select id as doctor, 0 as start, start as mins from doctors")] : [];
   const inside = here.filter((x) => x.status === "inroom"), late = await lates(c.db, c.now.date), own = can(c, "clinical");
   return await Promise.all(rows.map(async (a) => {
     const other = a.status === "arrived" ? inside.find((x) => x.room === a.room || x.doctor === a.doctor) : undefined;
@@ -137,18 +142,24 @@ export async function cards(c: Ctx, where: string, ...p: (string | number)[]): P
       mine: a.doctor === c.me.id, next: await next(c, a), logged: a.logged === 1,
       hold: other ? (other.room === a.room ? `${other.name} is in the ${a.roomName.toLowerCase()}` : `${a.short} is with ${other.name}`) : null,
       why: a.refused === 1 && !await reads(c, a) ? "Did not agree to the treatment" : a.why, coming: a.coming, wants: a.wants, refused: a.refused === 1, away: a.away !== null, lateMins: soon ? Math.max(0, c.now.min - a.start) : 0, ready: a.status === "inroom" && a.treatment === 1 && a.logged === 1,
-      expected: soon || (a.date === c.now.date && a.status === "arrived") ? expect(a, here, late.get(a.doctor) ?? 0, c.now.min) : null, plan: a.planned !== null && sees ? await slip(c.db, a.planned) : null,
+      expected: soon || (a.date === c.now.date && a.status === "arrived") ? expect(a, here, gone, late.get(a.doctor) ?? 0, c.now.min) : null, plan: a.planned !== null && sees ? await slip(c.db, a.planned) : null,
     };
   }));
 }
+interface Gap { doctor: number; start: number; mins: number }
 interface Here { id: number; doctor: number; room: number; start: number; mins: number; began: number | null; status: string; name: string }
 export const lates = async (db: Db, on: string): Promise<Map<number, number>> => new Map((await db.all<{ doctor: number; mins: number }>("select doctor, mins from lates where date = ?", on)).map((x) => [x.doctor, x.mins]));
-/** When the doctor gets to this person: after the visit that runs now and everyone who waits with an earlier time. A doctor who is late sees each person that much later. */
-function expect(a: Joined, here: Here[], late: number, now: number): number {
-  const of = here.filter((x) => x.doctor === a.doctor), run = of.find((x) => x.status === "inroom"), at = (x: { start: number }, t: number) => (late ? Math.max(t, x.start + late) : t);
-  let t = run ? Math.max(now, (run.began ?? now) + run.mins) : now;
-  for (const x of of) if (x.status === "arrived" && x.id !== a.id && (x.start < a.start || (x.start === a.start && x.id < a.id))) t = at(x, t) + x.mins;
-  return a.status === "arrived" ? at(a, t) : Math.max(t, a.start + late);
+/** When the doctor gets to this person. First comes the visit that runs now, then everyone who waits with an earlier time. Breaks, leave and people who are booked before this one stay free. A doctor who is late sees each person that much later. */
+function expect(a: Joined, here: Here[], gone: Gap[], late: number, now: number): number {
+  const before = (x: Here) => x.id !== a.id && x.doctor === a.doctor && (x.start < a.start || (x.start === a.start && x.id < a.id));
+  // Someone who should be here already and is not, does not hold up the others.
+  const busy = [...gone.filter((x) => x.doctor === a.doctor), ...here.filter((x) => before(x) && x.start >= now && (x.status === "booked" || x.status === "confirmed")).map((x) => ({ ...x, start: x.start + late }))];
+  const free = (from: number, mins: number): number => { let t = from; for (let x = busy.find((b) => overlaps(b.start, b.mins, t, mins)); x; x = busy.find((b) => overlaps(b.start, b.mins, t, mins))) t = x.start + x.mins; return t; };
+  const ends = (x: Here): number => Math.max(now, (x.began ?? now) + x.mins), at = (x: { start: number }, t: number) => (late ? Math.max(t, x.start + late) : t);
+  let t = Math.max(now, ...here.filter((x) => x.status === "inroom" && x.doctor === a.doctor).map(ends));
+  for (const x of here) if (x.status === "arrived" && before(x)) t = free(at(x, t), x.mins) + x.mins;
+  t = Math.max(t, ...here.filter((x) => x.status === "inroom" && x.room === a.room && x.id !== a.id).map(ends));
+  return free(a.status === "arrived" ? at(a, t) : Math.max(t, a.start + late), a.mins);
 }
 export const consented = async (db: Db, patientId: Id, serviceId: Id): Promise<boolean> =>
   await db.get("select 1 from consents where patient = ? and kind = 'treatment' and service = ? and withdrawn is null", patientId, serviceId) !== undefined;
@@ -167,7 +178,9 @@ export const diaryGets = {
   day: door("diary", async (c, i) => {
     const on = isDate(i["date"]) ? i["date"] : c.now.date;
     const docs = await doctorsFor(c), late = await lates(c.db, on);
-    return { date: on, visits: await cards(c, "a.date = ?", on), away: Object.fromEntries(await Promise.all(docs.map(async (d) => [d.id, await away(c.db, d, on)] as const))), late: Object.fromEntries(docs.flatMap((d) => (late.get(d.id) ? [[d.id, late.get(d.id) ?? 0] as const] : []))) as Record<number, number> };
+    // A room can be in use by someone whom this person does not see. Then the screen says so, without a name.
+    const busy = on === c.now.date ? (await c.db.all<{ room: number }>(`select distinct a.room from appts a join rooms r on r.id = a.room where a.date = ? and a.status = 'inroom' and not (${visitSql(c)}) and ${c.me.role === "tenant" ? "r.tenant = 1" : "r.tenant = 0"} order by a.room`, on)).map((x) => x.room) : [];
+    return { busy, date: on, visits: await cards(c, "a.date = ?", on), away: Object.fromEntries(await Promise.all(docs.map(async (d) => [d.id, await away(c.db, d, on)] as const))), late: Object.fromEntries(docs.flatMap((d) => (late.get(d.id) ? [[d.id, late.get(d.id) ?? 0] as const] : []))) as Record<number, number> };
   }),
   week: door("diary", async (c, i) => {
     const by = i["by"] === "room" ? "room" : i["by"] === "machine" ? "machine" : "doctor", id = int(i, "id", "Choose whose week to show."), from = date(i, "from"), closed = (await settings(c.db)).closed;
@@ -190,8 +203,8 @@ export const diaryGets = {
     const d = (await doctorsFor(c)).find((x) => x.id === int(i, "doctor", "Choose a doctor.")) ?? no("Choose a doctor.");
     return await cards(c, "a.doctor = ? and a.date >= ? and a.status in ('booked','confirmed','arrived') and exists (select 1 from blocks b where b.doctor = a.doctor and b.date = a.date and a.start < b.start + b.mins and a.start + a.mins > b.start)", d.id, c.now.date);
   }),
-  /** Visits that nobody finished: all of earlier days, and today's once the clinic has closed. */
-  unfinished: door("book", async (c) => await cards(c, "a.date <= ? and a.status in ('booked','confirmed','arrived','inroom')", c.now.min >= (await settings(c.db)).close ? c.now.date : addDays(c.now.date, -1))),
+  /** Visits that nobody finished: all of earlier days, and today's once the clinic has closed. For the desk also the finished ones of earlier days that nobody sent home. */
+  unfinished: door("book", async (c) => await cards(c, "((a.date <= ? and a.status in ('booked','confirmed','arrived','inroom')) or (a.date < ? and a.status = 'done' and a.away is null and ? = 1))", c.now.min >= (await settings(c.db)).close ? c.now.date : addDays(c.now.date, -1), c.now.date, can(c, "desk") ? 1 : 0)),
   clash: door("book", async (c, i) => { const w = wish(i, c), f = fit(await board(c, w.date), w, opt(i, "ignore") ?? undefined); return { why: "why" in f ? f.why : null }; }),
 };
 
@@ -208,7 +221,9 @@ export const diaryActs = {
     const best = docs.flatMap((d) => { for (let t = Math.ceil(c.now.min / 5) * 5; t < b.close; t += 5) if ("room" in fit(b, { patient: p, service: sv, doctor: d.id, date: c.now.date, start: t })) return [{ d: d.id, t }]; return []; }).sort((a, b) => a.t - b.t)[0];
     if (!best) return no("Nobody is free for this today. Book another day.");
     const r = await add(c, { patient: p, service: sv, doctor: best.d, date: c.now.date, start: best.t, plan: opt(i, "plan") }, "arrived", 1);
-    return { ...r, say: `${r.say}. Free at about ${clock(best.t)}` };
+    // The same time that the card shows.
+    const at = (await cards(c, "a.id = ?", r.id))[0]?.expected ?? best.t;
+    return { ...r, say: `${r.say}. ${at <= c.now.min ? "Can be seen now" : `Free at about ${clock(at)}`}` };
   }),
   "visit.move": door("book", async (c, i) => {
     const a = await moving(c, int(i, "id")), p = await patient(c, a.patient), doctor = opt(i, "doctor") ?? a.doctor;
@@ -241,6 +256,7 @@ export const diaryActs = {
     if (as === "noshow" && a.status === "arrived") no("This person is here. Cancel the visit if they leave.");
     if (as === "noshow" && (a.date > c.now.date || (a.date === c.now.date && a.start > c.now.min))) no("The visit is not due yet.");
     const why = str(i, "why", 120) || (as === "noshow" ? "" : a.wants ? "The patient asked for another time" : no("Write in a few words why the visit is cancelled."));
+    await quiet(c, why, p.id);
     return await undoable(c, "appts", a.id, as === "noshow" ? `${p.name} marked as a no-show` : `${p.name}'s visit is cancelled`, async () => {
       await c.db.run("update appts set status = ?, why = ?, coming = '' where id = ?", as, why, a.id);
       await settle(c.db, a.id);
@@ -275,6 +291,7 @@ export const diaryActs = {
   "visit.coming": door("book", async (c, i) => {
     const a = await visit(c, int(i, "id")), p = await patient(c, a.patient), say = str(i, "say", 60);
     if (a.date !== c.now.date || (a.status !== "booked" && a.status !== "confirmed")) no("Only someone who is still expected today can be coming.");
+    await quiet(c, say, p.id);
     return await undoable(c, "appts", a.id, say ? `${p.name}: ${say}` : `Cleared the word about ${p.name}`, async () => { await c.db.run("update appts set coming = ? where id = ?", say, a.id); await log(c, "coming", say ? `${p.name}: ${say}` : `Cleared the word about ${p.name}`, p.id); });
   }),
   undo: door(null, async (c, i) => await takeBack(c, int(i, "id"))),

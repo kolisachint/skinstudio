@@ -1,11 +1,11 @@
-import { can, type Ctx, doctorName, doctors, door, log, patient, patientSql, type PRow, reads, record, seesAllergies, settings, signature, tenantDoctor, undoable, writes } from "./access";
+import { can, type Ctx, doctorName, doctors, door, hush, log, patient, patientSql, type PRow, reads, record, seesAllergies, settings, signature, tenantDoctor, undoable, writes } from "./access";
 import { addDays, date, day, digits, dmy, type Id, type In, inr, int, isDate, list, need, no, opt, pick, plural, str, strs, yes } from "./kit";
 import { cards, services, STATUS } from "./diary";
-import { raise } from "./asks";
+import { endYes, quiet, raise } from "./asks";
 import { type CallKind, call, dropPlan, followUp, ONE_DUE, openDay, type Slip, slip, uncall } from "./flow";
 import { advance, bills } from "./bills";
 import { allergyIn, items } from "./stock";
-import { KIND, member, packs, years } from "./visits";
+import { KIND, member, packs, withoutPrice, years } from "./visits";
 
 // Patients, their story, prescriptions, follow-up calls and enquiries.
 
@@ -19,6 +19,11 @@ async function show(c: Ctx, p: PRow) {
     ...(contact ? { mobile: p.mobile, alt: p["alt"] as string, dob: p["dob"] as string | null, address: p["address"] as string, job: p["job"] as string, employer: p["employer"] as string, source: p["source"] as string, referrer: p["referrer"] as string, guardian: p["guardian"] as string, guardianOk: p["guardian_ok"] as string | null, notice: p["notice"] as string | null } : {}),
     ...(chart ? { history: p["history"] as string, concern: p["concern"] as string, asked: p["asked"] ? { at: p["asked"] as string, by: p["asked_by"] ? await doctorName(c.db, p["asked_by"] as number) : "" } : null } : {}),
   };
+}
+/** Whoever reads a file stands in the record, once per person and day. */
+async function opened(c: Ctx, p: PRow): Promise<void> {
+  const seen = async (db: Ctx["db"]) => await db.get("select 1 from audit where who = ? and patient = ? and act = 'open' and at >= ?", c.me.id, p.id, c.now.date) !== undefined;
+  if (!await seen(c.db)) await c.db.tx(async (db) => { if (!await seen(db)) await log({ ...c, db }, "open", `Opened the file of ${p.name}`, p.id); });
 }
 export interface Moment { key: string; date: string; time: number; kind: "visit" | "bill" | "rx" | "package" | "consent" | "photo"; title: string; detail: string; id: number | string }
 
@@ -38,7 +43,9 @@ export const peopleGets = {
     return { n, list: await Promise.all(rows.map(async (p) => ({ id: p.id, no: p.no, name: p.name, mobile: p.mobile, concern: await reads(c, p) ? (p["concern"] as string) : "", active: p.active === 1, tenant: p.tenant !== null && c.me.role !== "tenant", here: p.here, tone: p.tone ?? "", due: dues.get(p.id) ?? 0, flag: await seesAllergies(c, p) && p.allergies !== "[]" }))) };
   }),
   patient: door("patients", async (c, i) => {
-    const p = await patient(c, int(i, "id")), v = await show(c, p), money = can(c, "money"), m: Moment[] = [];
+    const p = await patient(c, int(i, "id"));
+    await opened(c, p);
+    const v = await show(c, p), money = can(c, "money"), m: Moment[] = [];
     for (const a of await cards(c, "a.patient = ?", p.id)) {
       const row = v.chart ? await c.db.get<{ note: string; by: number | null; skin: string | null; adverse: string | null; area: string | null }>("select a.note, a.by, t.skin, t.adverse, t.area from appts a left join treatments t on t.appt = a.id where a.id = ?", a.id) : undefined;
       const said = row && a.status === "done" ? [row.area, row.skin, row.adverse, row.note, row.by && row.by !== a.doctor ? `Recorded by ${(await c.db.get<{ name: string }>("select name from users where id = ?", row.by))?.name}` : ""] : [p.tenant !== null && c.me.role === "owner" && a.status === "done" && !v.chart ? "Notes stay with the tenant doctor" : ""];
@@ -57,13 +64,13 @@ export const peopleGets = {
     const mem = c.me.role === "tenant" ? undefined : await member(c.db, p.id, c.now.date);
     return {
       ...v, story: m.sort((a, b) => b.date.localeCompare(a.date) || b.time - a.time), consents, photos, photoOk: consents.some((s) => s.kind === "photo" && !s.withdrawn),
-      packs: c.me.role === "tenant" ? [] : await packs(c.db, p.id), member: mem ? { name: mem.name, to: mem.paid_to } : null,
+      packs: c.me.role === "tenant" ? [] : (await packs(c.db, p.id)).map((k) => withoutPrice(c, k)), member: mem ? { name: mem.name, to: mem.paid_to } : null,
       bills: mine, due: mine.reduce((t, b) => t + b.due, 0), advance: money ? await advance(c, p.id) : 0,
       // What the doctors planned and nobody has booked yet, and the words that the check of sales and prescriptions knows.
       plans: v.chart ? (await Promise.all((await c.db.all<{ id: number }>("select id from nexts where patient = ? and status = 'open' order by id desc", p.id)).map((n) => slip(c.db, n.id)))).filter((n) => n !== null) : [],
       ...(v.writes ? { allergens: [...new Set((await items(c, "active = 1")).flatMap((x) => x.contains))].sort() } : {}),
       calls: await c.db.all<{ id: number; why: string; date: string }>(`select f.id, f.why, f.date from follows f where f.patient = ? and f.done is null and ${callSql(c)} and ${ONE_DUE} order by f.date`, p.id),
-      log: can(c, "owner") ? await c.db.all<{ id: number; at: string; who: string; what: string }>("select a.id, a.at, coalesce(u.name, 'Outside the clinic') as who, a.what from audit a left join users u on u.id = a.who where a.patient = ? order by a.id desc limit 12", p.id) : [],
+      log: can(c, "owner") ? (await c.db.all<{ id: number; at: string; who: string; act: string; what: string }>("select a.id, a.at, coalesce(u.name, 'Outside the clinic') as who, a.act, a.what from audit a left join users u on u.id = a.who where a.patient = ? order by a.id desc limit 12", p.id)).map(({ act, ...l }) => ({ ...l, what: v.chart ? l.what : hush(act, l.what) })) : [],
     };
   }),
   rx: door("rx", async (c, i) => {
@@ -76,6 +83,7 @@ export const peopleGets = {
     const last = await c.db.get<{ id: number; lines: string; advice: string }>("select id, lines, advice from rx where patient = ? and replaced is null order by id desc", p.id);
     return {
       name: p.name, allergies: list<string>(p.allergies), signed: await signature(c.db, me.id), ready: Boolean(me.reg && me.qual), homeo: me.system === "homeopathy",
+      asked: p["asked"] ? { at: p["asked"] as string, by: p["asked_by"] ? await doctorName(c.db, p["asked_by"] as number) : "" } : null,
       items: (await items(c, `active = 1 and kind ${me.system === "homeopathy" ? "<> 'Consumable'" : "= 'Retail'"}`)).map((x) => ({ id: x.id, name: x.name, kind: x.kind, potency: x.potency, form: x.form, dose: x.dose, usable: x.usable, warn: allergyIn(p, x.contains) })),
       templates: (await c.db.all<{ id: number; name: string; advice: string; lines: string }>("select * from rx_templates where doctor = ? order by name", c.me.id)).map((t) => ({ ...t, lines: list<RxLine>(t.lines) })),
       last: last ? { id: last.id, advice: last.advice, lines: list<RxLine>(last.lines) } : null,
@@ -150,6 +158,7 @@ export const peopleActs = {
     const changed = keys.filter((k) => (f[k] ?? null) !== (p[k] ?? null) && k !== "age_on");
     if (!changed.length) return { say: "Nothing changed" };
     await c.db.run(`update patients set ${keys.map((k) => `${k} = ?`).join(", ")} where id = ?`, ...keys.map((k) => f[k] ?? null), p.id);
+    if (changed.includes("allergies")) await endYes(c.db, p.id);
     await log(c, "patient", `Corrected ${p.name}: ${changed.map((k) => ({ job: "occupation", alt: "other mobile", age: "age", dob: "date of birth", guardian_ok: "guardian consent" })[k] ?? k).join(", ")}`, p.id);
     return { say: `${String(f["name"])} is saved` };
   }),
@@ -160,12 +169,8 @@ export const peopleActs = {
     await log(c, "patient", `${on ? "Opened" : "Closed"} the file of ${p.name}`, p.id);
     return { say: on ? `${p.name} is active again` : `${p.name} is hidden from daily lists` };
   }),
-  /** Written down once per person and patient each day. */
-  "patient.opened": door("patients", async (c, i) => {
-    const p = await patient(c, int(i, "id"));
-    if (!await c.db.get("select 1 from audit where who = ? and patient = ? and act = 'open' and at >= ?", c.me.id, p.id, c.now.date)) await log(c, "open", `Opened the file of ${p.name}`, p.id);
-    return { say: "" };
-  }),
+  /** Reading the file writes this down by itself. Older screens still call this. */
+  "patient.opened": door("patients", async (c, i) => { await patient(c, int(i, "id")); return { say: "" }; }),
   "rx.make": door("rx", async (c, i) => {
     const p = await record(c, int(i, "patient")), me = (await doctors(c.db)).find((d) => d.id === c.me.id) ?? no("Only a doctor can write a prescription.", 403);
     if (!me.reg || !me.qual) no("Your degree and registration number are missing. The owner adds them in Team.");
@@ -206,9 +211,15 @@ export const peopleActs = {
     if (!lines.length) no("Add at least one medicine or product.");
     await c.db.run("delete from rx_templates where doctor = ? and name = ?", c.me.id, name);
     await c.db.run("insert into rx_templates (doctor, name, advice, lines) values (?,?,?,?)", c.me.id, name, str(i, "advice", 2000), JSON.stringify(lines).slice(0, 20_000));
+    await log(c, "template", `Saved the prescription template ${name}`);
     return { say: `Template ${name} is saved` };
   }),
-  "template.drop": door("rx", async (c, i) => { await c.db.run("delete from rx_templates where id = ? and doctor = ?", int(i, "id"), c.me.id); return { say: "The template is gone" }; }),
+  "template.drop": door("rx", async (c, i) => {
+    const t = await c.db.get<{ id: number; name: string }>("select id, name from rx_templates where id = ? and doctor = ?", int(i, "id"), c.me.id) ?? no("That template was not found.", 404);
+    await c.db.run("delete from rx_templates where id = ?", t.id);
+    await log(c, "template", `Removed the prescription template ${t.name}`);
+    return { say: "The template is gone" };
+  }),
   "call.done": door("follow", async (c, i) => {
     const f = await c.db.get<{ id: number; patient: number; why: string; done: string | null; kind: CallKind; ref: string }>("select * from follows where id = ?", int(i, "id")) ?? no("That call was not found.", 404), p = await patient(c, f.patient);
     if (f.done || (MONEY_CALLS.includes(f.kind) && !can(c, "money"))) no("This call is done already.");
@@ -226,8 +237,10 @@ export const peopleActs = {
     });
   }),
   "call.add": door("follow", async (c, i) => {
-    const p = await patient(c, int(i, "patient", "Choose a patient.")), on = date(i, "date");
-    await c.db.run("insert into follows (patient, why, date, kind) values (?,?,?,'own')", p.id, need(i, "why", "Write what to call about.", 3), on);
+    const p = await patient(c, int(i, "patient", "Choose a patient.")), on = date(i, "date"), why = need(i, "why", "Write what to call about.", 3);
+    await quiet(c, why, p.id);
+    await c.db.run("insert into follows (patient, why, date, kind) values (?,?,?,'own')", p.id, why, on);
+    await log(c, "callAdd", `Added a call to ${p.name} for ${dmy(on)}`, p.id);
     return { say: `${p.name} is on the call list for ${dmy(on)}` };
   }),
   "lead.save": door("leads", async (c, i) => {

@@ -3,7 +3,7 @@ import { type Ctx, log, put, type Role, settings } from "../core/access";
 import { act, get } from "../core/api";
 import { type Db, type In, No, nowAt, str, type Val } from "../core/kit";
 import { openLink, useLink, webRequest } from "../core/links";
-import { demo, DEMO_LOGINS, DEMO_PASSWORD, demoShift } from "../core/seed";
+import { demo, demoLogins, DEMO_PASSWORD, demoShift } from "../core/seed";
 import { sql } from "./sql";
 import { hearOthers, takeAsks, vault } from "./vault";
 
@@ -20,7 +20,7 @@ const db: Db = {
 };
 let inside = false;
 /** Tables or sample people of an older version of this page do not fit any more. Then the demo starts again. */
-const MADE = `4-${[...String(schema)].reduce((h, x) => (h * 31 + x.charCodeAt(0)) | 0, 7)}`;
+const MADE = `5-${[...String(schema)].reduce((h, x) => (h * 31 + x.charCodeAt(0)) | 0, 7)}`;
 const use = (bytes?: Uint8Array) => { raw.close(); raw = new SQL.Database(bytes); raw.run("pragma foreign_keys = on"); };
 const now = () => nowAt(Date.now() + shift);
 async function keep(): Promise<void> { const bytes = raw.export(); raw.run("pragma foreign_keys = on"); stamp = `${Date.now()}-${Math.random()}`; await store.save({ stamp, day, bytes, made: MADE }).catch(() => {}); }
@@ -64,7 +64,7 @@ const CHANGES = new Set(["/api/do", "/api/login", "/api/backup", "/api/web/reque
 
 async function answer(path: string, b: In, headers: Record<string, string>): Promise<unknown> {
   if (back) { me ??= await person(back); back = ""; }
-  if (path === "/api/state") return { me: me !== null, setup: false, clinic: (await settings(db)).clinic, demo: { logins: DEMO_LOGINS.map(([login, name]) => ({ login, name })), password: DEMO_PASSWORD } };
+  if (path === "/api/state") return { me: me !== null, setup: false, clinic: (await settings(db)).clinic, demo: { logins: await demoLogins(db), password: DEMO_PASSWORD } };
   if (path === "/api/login") { const u = await person(str(b, "login")); if (!u) throw new No("The login name is not right.", 401); me = u; remember(str(b, "login")); await log(ctx(), "login", "Signed in"); return { ok: true }; }
   if (path === "/api/logout") { me = null; remember(""); return {}; }
   if (path === "/api/get") return await get(str(b, "name"), ctx(), inner(b));

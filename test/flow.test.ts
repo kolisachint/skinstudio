@@ -64,7 +64,7 @@ test("the whole visit: website, reception, doctor, treatment, desk, next visit a
   const go = await desk.do("visit.walkin", { patient: made.id, service: 5, plan: plan.id });
   // The desk is done, with money open. This can be taken back.
   const away = await desk.do("visit.away", { id: made.appt });
-  expect(away.say).toBe("Mira Demo can go home. ₹300 is still open");
+  expect(away.say).toBe("Mira Demo can go home. ₹950 is still open"); // the visit and the cream
   expect([(await desk.refused("do", "visit.away", { id: made.appt })).code, (await desk.get("visit", { id: made.appt })).away]).toEqual([400, true]);
   await desk.do("undo", { id: away.undo });
   expect((await desk.get("visit", { id: made.appt })).away).toBe(false);
@@ -77,7 +77,7 @@ test("the whole visit: website, reception, doctor, treatment, desk, next visit a
   await doctor.do("visit.finish", { id: go.id, ...OK, next: "2027-01-26" });
   // The next date became a plan. Reception books it and sends the details.
   const next = (await desk.get("desk", { appt: go.id })).plan;
-  expect(next).toMatchObject({ what: "Hydrafacial", sessions: 1, date: "2027-01-26", today: false });
+  expect(next).toMatchObject({ what: "Hydrafacial", sessions: 3, doctor: 2, date: "2027-01-26", today: false });
   const booked = await desk.do("visit.book", { patient: made.id, service: 5, doctor: 2, date: "2027-01-26", start: 660, plan: next?.id });
   expect(booked.send).toEqual({ patient: made.id, appt: booked.id });
   expect((await calls(made.id)).filter((x) => x["kind"] !== "due").map((x) => [x["kind"], x["date"]])).toEqual([["care", TUE], ["care", "2027-01-28"]]);
@@ -262,10 +262,10 @@ test("a follow-up date makes a plan and a call, a correction replaces both, and 
   // Another correction with the same date asks for nothing twice.
   await owner.do("rx.make", { ...at, fix: two.id, follow: "2027-01-19" });
   expect([(await calls(6)).map((x) => x["kind"]).filter((k) => k !== "care"), (await of(6)).plan]).toEqual([["rx"], null]);
-  // A plan of the doctor stays, and the follow-up is a call. Dropping needs that doctor.
+  // A plan of the doctor stays with its own call, and the follow-up is one more. Dropping needs that doctor.
   const pooja = await of(4), p = await doctor.do("plan.set", { appt: pooja.id, service: 2, sessions: 1 });
   await doctor.do("rx.make", { patient: 4, lines: [cream], follow: "2027-01-12" });
-  expect([(await of(4)).plan?.id, (await calls(4, "book")).length]).toEqual([p.id, 1]);
+  expect([(await of(4)).plan?.id, (await calls(4, "book")).map((x) => x["why"])]).toEqual([p.id, ["Book Homeopathy follow-up", "Follow-up visit is due. Book it"]]);
   await owner.do("plan.drop", { id: p.id }); expect((await of(4)).plan).toBeNull();
   for (const [bad, say] of [[{ service: 99 }, "Choose a treatment."], [{ sessions: 0 }, "Choose between"], [{ date: "2026-12-01" }, "still to come"]] as const) expect((await doctor.refused("do", "plan.set", { appt: pooja.id, service: 5, sessions: 1, ...bad })).say).toContain(say);
 });
@@ -291,7 +291,11 @@ test("what nobody finished stands on a list: today after closing, and every earl
   await desk.do("visit.close", { id: by(20), as: "noshow" }); expect((await calls(20, "missed"))[0]?.["date"]).toBe("2026-12-31");
   expect((await desk.refused("do", "visit.close", { id: by(7), as: "noshow" })).code).toBe(400);
   await desk.do("visit.close", { id: by(7), as: "cancelled", why: "Went home before the visit" });
-  expect((await desk.get("unfinished")).some((v) => [5, 7, 20].includes(v.patient))).toBe(false);
+  expect((await desk.get("unfinished")).some((v) => [7, 20].includes(v.patient))).toBe(false);
+  // The finished one still waits at the desk, for those who have the desk, until somebody sends it home.
+  const late = (await desk.get("unfinished")).find((v) => v.patient === 5);
+  expect([late?.status, late?.away, (await doctor.get("unfinished")).some((v) => v.patient === 5)]).toEqual(["done", false, false]);
+  await desk.do("visit.away", { id: late?.id }); expect((await desk.get("unfinished")).some((v) => v.patient === 5)).toBe(false);
 });
 test("private page: another time, clear when dealt with, and a cancelled visit is offered again", async () => {
   const me = { key: DEMO_LINKS.visit, code: DEMO_CODE }, omkar = await of(16);

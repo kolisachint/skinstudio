@@ -62,7 +62,9 @@ test("help to a role or to anyone: the first who comes is named, and urgent ones
   expect([await waits("tenant"), await waits("reception")]).toEqual([[], []]);
   await who.staff.do("ask.coming", { id: b.id });
   expect(await say("doctor", "ask.coming", { id: b.id })).toBe("Suresh is on the way already.");
-  expect((await waits("doctor"))[0]?.taken).toBe("Suresh Patil");
+  // It still shows who is coming, below the others, and no longer counts for anyone else.
+  expect((await waits("doctor")).map((x) => [x.id, x.taken])).toEqual([[a.id, ""], [b.id, "Suresh Patil"]]);
+  expect([await who.doctor.get("home"), await who.staff.get("home")]).toMatchObject([{ asks: 1, urgent: 0, waiting: [{ id: a.id }] }, { asks: 2, urgent: 1 }]);
   // Passing it on: the new person has it, the old one no longer, and the record knows who did it.
   const d = await who.reception.do("ask.make", { to: "doctor", say: "Can this patient swim tomorrow?" });
   expect(await say("doctor", "ask.pass", { id: d.id, to: 4 })).toBe("Kavita asked this. Answer it instead.");
@@ -87,7 +89,12 @@ test("what is attached must be open to the one who asks, and stays shut for a re
   expect((await waits("doctor"))[0]).toMatchObject({ patientName: "Sunita Gaikwad", appt: sunita, invoice: null, item: null, itemName: "" });
   expect((await waits("staff"))[0]).toMatchObject({ patient: null, patientName: "", appt: null, invoice: null, item: SPF });
   expect((await waits("owner"))[0]).toMatchObject({ patientName: "Sunita Gaikwad", invoice: day.find((v) => v.id === sunita)?.invoice });
-  await who.reception.do("ask.make", { to: "doctor", say: "Can you look at this one?", appt: prasad });
+  expect((await waits("doctor"))[0]?.cannot).toBe("About a bill that you cannot open"); expect((await waits("owner"))[0]?.cannot).toBe("");
+  // A tenant doctor's patient is no question for the clinic's doctors, and the clinic's patient none for the tenant doctor.
+  for (const to of ["doctor", "staff", 2]) expect(await say("reception", "ask.make", { to, say: "Can you look at this one?", appt: prasad })).toBe("This is about a patient of the tenant doctor. Only Dr. Meera can take it.");
+  expect(await say("reception", "ask.make", { to: 3, say: "Can you look at this one?", appt: sunita })).toBe("This is about a patient of the clinic. The tenant doctor cannot take it.");
+  const q = await who.doctor.do("ask.make", { to: "reception", say: "Can you look at this one?", appt: sunita });
+  expect(await say("reception", "ask.pass", { id: q.id, to: 3 })).toContain("a patient of the clinic");
   expect(JSON.stringify(await who.doctor.get("asks"))).not.toContain("Prasad");
 });
 test("the tenant doctor asks only reception and the owner, only they ask back, and their patients stay with them", async () => {
@@ -99,8 +106,8 @@ test("the tenant doctor asks only reception and the owner, only they ask back, a
   expect(await names("reception")).toEqual(["doctor", "owner", "staff", "tenant"]);
   for (const to of [2, 5, "doctor", "staff"]) expect(await code("tenant", "ask.make", { to, say: "Can you help me?" })).toBe(400);
   for (const r of ["doctor", "staff"] as Role[]) for (const to of [3, "tenant"]) expect(await code(r, "ask.make", { to, say: "Can you help me?" })).toBe(400);
-  await who.tenant.do("ask.make", { to: "any", say: "Please send the next person in", appt: prasad });
-  await who.tenant.do("ask.make", { to: "any", say: "The lamp is broken" });
+  expect((await who.tenant.do("ask.make", { to: "any", say: "Please send the next person in", appt: prasad })).say).toBe("Reception has your question");
+  expect((await who.tenant.do("ask.make", { to: "any", say: "The lamp is broken" })).say).toBe("Reception and the owner have your question");
   expect((await waits("reception")).map((a) => a.patientName)).toEqual(["Prasad Lele", ""]);
   expect((await waits("owner")).map((a) => a.say)).toEqual(["The lamp is broken"]);
   expect([await waits("doctor"), await waits("staff")]).toEqual([[], []]);
@@ -134,7 +141,7 @@ test("no allergy, note, diagnosis, reaction or reason for a refusal reaches rece
   expect((await waits("reception")).map((a) => a.kind)).toEqual(["refused"]);
   expect((await waits("reception"))[0]).toMatchObject({ title: "Sunita Gaikwad did not agree to Homeopathy follow-up", say: "", canAnswer: true });
   expect((await waits("doctor")).map((a) => a.kind).sort()).toEqual(["problem", "question", "reaction"]);
-  expect((await waits("owner")).filter((a) => a.kind !== "help").map((a) => a.title).sort()).toEqual(["Bad skin reaction, Vikram Salunkhe", "Sunita Gaikwad has a question about the consent", "Vikram Salunkhe has a problem"]);
+  expect((await waits("owner")).filter((a) => a.kind !== "help").map((a) => a.title)).toEqual([]); // the doctor can answer all three
   expect([await waits("staff").then((w) => w.map((a) => a.kind)), await waits("tenant")]).toEqual([["help"], []]);
   for (const id of [re, qu, pr]) for (const n of ["ask.answer", "ask.coming", "ask.close"]) if (!(id === pr && n === "ask.close")) expect(await code("reception", n, { id, say: "Some words" })).toBe(404);
   await who.doctor.do("ask.answer", { id: pr, say: "SECRET answer about the skin" });

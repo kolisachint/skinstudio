@@ -1,10 +1,10 @@
-import { type ARow, can, type Ctx, doctorName, door, log, patient, record, reads, settings, tenantDoctor, treats, visit } from "./access";
-import { addDays, type Db, daysFrom, type Id, type In, int, isDate, need, no, opt, pick, plural, str, yes, inr } from "./kit";
+import { type ARow, can, type Ctx, doctorName, door, log, patient, record, reads, seesAllergies, settings, tenantDoctor, treats, visit } from "./access";
+import { addDays, type Db, daysFrom, type Id, type In, int, isDate, list, need, no, opt, pick, plural, str, yes, inr } from "./kit";
 import { cards, service } from "./diary";
 import { bill, type NewLine, packUsed } from "./bills";
 import { call, followUp, openDay, uncall } from "./flow";
 import { raise } from "./asks";
-import { take } from "./stock";
+import { allergyIn, take } from "./stock";
 
 // The visit itself: consent, the session record, and finishing, which does the paperwork.
 
@@ -15,6 +15,17 @@ export const packs = async (db: Db, p: Id): Promise<Pack[]> => await db.all<Pack
 export async function cover(db: Db, p: Id, sv: Id, on: string): Promise<Pack | undefined> {
   const held = new Map((await db.all<{ pack: number; n: number }>("select pack, count(*) n from appts where patient = ? and pack is not null and status in ('booked','confirmed','arrived','inroom') group by pack", p)).map((x) => [x.pack, x.n]));
   return (await packs(db, p)).filter((k) => k.service === sv && k.closed === null && k.expiry >= on).reverse().find((k) => k.total - k.used - (held.get(k.id) ?? 0) > 0);
+}
+/** The price of a package and its bill are for people who handle money. */
+export const withoutPrice = (c: Ctx, k: Pack): Pack => { if (can(c, "money")) return k; const { paise: _, invoice: __, ...rest } = k as Pack & { paise?: number; invoice?: string }; return rest; };
+/** Gives each open visit without a package the one that covers it: after a sale, more time, a session given back, or when another package is gone. */
+export async function attach(db: Db, p: Id, today: string): Promise<void> {
+  const OPEN = "status in ('booked','confirmed','arrived','inroom')";
+  await db.run(`update appts set pack = null where patient = ? and ${OPEN} and pack in (select k.id from packs k join invoices i on i.id = k.invoice where k.closed is not null or i.cancelled is not null)`, p);
+  for (const a of await db.all<{ id: number; service: number; date: string }>(`select id, service, date from appts where patient = ? and date >= ? and pack is null and ${OPEN} order by date, start, id`, p, today)) {
+    const k = await cover(db, p, a.service, a.date);
+    if (k) await db.run("update appts set pack = ? where id = ?", k.id, a.id);
+  }
 }
 export interface Member { id: number; plan: number; name: string; discount: number; includes: { service: number; qty: number }[]; status: string; since: string; paid_from: string; paid_to: string; paise: number }
 export async function member(db: Db, p: Id, on: string): Promise<Member | undefined> {
@@ -48,14 +59,31 @@ function gap(r: Rec): void {
   if (!SKIN.includes(r.skin as "No reaction")) no("Choose how the skin reacted.");
   if (r.skin === "Other reaction" && r.adverse.length < 3) no("Write what happened and what you did.");
 }
+/** What this visit uses up and this patient does not tolerate: the treatment's own supplies and what staff took besides. */
+async function harms(c: Ctx, a: ARow, own: { item: number }[], allergies: string): Promise<{ name: string; hit: string[] }[]> {
+  if (allergies === "[]") return [];
+  const ids = new Set([...own.map((u) => u.item), ...(await c.db.all<{ item: number }>("select item from moves where ref = ? group by item having sum(qty) < 0", `visit-${a.id}`)).map((x) => x.item)]);
+  return (await c.db.all<{ id: number; name: string; contains: string }>("select id, name, contains from items order by id")).filter((x) => ids.has(x.id)).map((x) => ({ name: x.name, hit: allergyIn({ allergies }, list<string>(x.contains)) })).filter((x) => x.hit.length > 0);
+}
+/** Stops the paperwork until somebody has checked it with the patient. Returns the words for the record. */
+async function careful(c: Ctx, a: ARow, own: { item: number }[], i: In): Promise<string> {
+  const p = await c.db.get<{ name: string; allergies: string; tenant: number | null }>("select name, allergies, tenant from patients where id = ?", a.patient) ?? no("That visit was not found.", 404), w = await harms(c, a, own, p.allergies), x = w[0];
+  if (!x) return "";
+  if (!yes(i, "checked")) no(await seesAllergies(c, p) ? `${x.name} contains ${x.hit.join(" and ").toLowerCase()}. ${p.name} is allergic to it. Check this with the patient first.` : `Ask the doctor before you use ${x.name} for ${p.name}.`);
+  return `, allergy checked for ${w.map((y) => y.name).join(" and ")}`;
+}
 /** "Other reaction" goes once to the visit's doctor and to the owner, and reception calls on the next open day. The words stay in the record. A tenant doctor's patient stays with that doctor. */
 async function reacted(c: Ctx, a: ARow, r: Rec, what: string): Promise<void> {
-  if (r.skin !== "Other reaction") return await uncall(c.db, "reaction", String(a.id));
+  if (r.skin !== "Other reaction") {
+    // It was a mistake. The warnings go, and a real reaction later warns again.
+    await c.db.run("update asks set status = case when status in ('open','coming') then 'closed' else status end, closed = coalesce(closed, ?), used = 'corrected' where kind = 'reaction' and appt = ? and used is null", c.now.at, a.id);
+    return await uncall(c.db, "reaction", String(a.id));
+  }
   const tenant = await tenantDoctor(c.db, a.doctor);
-  if (!await c.db.get("select 1 from asks where kind = 'reaction' and appt = ?", a.id)) {
+  if (!await c.db.get("select 1 from asks where kind = 'reaction' and appt = ? and used is null", a.id)) {
     const say = `Other reaction after ${what}`, boss = (await c.db.get<{ role: string }>("select role from users where id = ?", a.doctor))?.role === "owner";
-    if (a.doctor !== c.me.id) await raise(c.db, c.now, { kind: "reaction", by: c.me.id, to: a.doctor, say, patient: a.patient, appt: a.id });
-    if (!tenant && !boss && c.me.role !== "owner") await raise(c.db, c.now, { kind: "reaction", by: c.me.id, role: "owner", say, patient: a.patient, appt: a.id });
+    if (a.doctor !== c.me.id) await raise(c.db, c.now, { kind: "reaction", by: c.me.id, to: a.doctor, urgent: true, say, patient: a.patient, appt: a.id });
+    if (!tenant && !boss && c.me.role !== "owner") await raise(c.db, c.now, { kind: "reaction", by: c.me.id, role: "owner", urgent: true, say, patient: a.patient, appt: a.id });
   }
   if (!tenant) await call(c.db, a.patient, "reaction", `Ask how the skin is after ${what}`, await openDay(c.db, c.now.date), String(a.id));
 }
@@ -70,18 +98,19 @@ export const visitGets = {
     const a = await visit(c, int(i, "id")), sv = await service(c.db, a.service), card = (await cards(c, "a.id = ?", a.id))[0] ?? no("That visit was not found.", 404);
     const p = await c.db.get<{ tenant: number | null; mobile: string; allergies: string; guardian: string; age: number | null; asked: string | null; asked_by: number | null }>("select * from patients where id = ?", a.patient) ?? no("That visit was not found.", 404);
     const chart = await reads(c, p) || c.me.role === "staff", k = (await packs(c.db, a.patient)).find((x) => x.id === a.pack), notes = await reads(c, p);
-    const uses = await Promise.all(sv.uses.map(async (u) => ({ ...u, name: (await c.db.get<{ name: string }>("select name from items where id = ?", u.item))?.name ?? "" })));
+    const uses = await Promise.all(sv.uses.map(async (u) => ({ ...u, name: (await c.db.get<{ name: string }>("select name from items where id = ?", u.item))?.name ?? "" }))), bad = new Map((await harms(c, a, sv.uses, p.allergies)).map((x) => [x.name, x.hit])), open = await seesAllergies(c, p);
+    const warn = (name: string): string => { const hit = bad.get(name); return !hit ? "" : open ? `Contains ${hit.join(" and ").toLowerCase()}` : "Ask the doctor before you use this"; };
     return {
-      ...card, allergies: card.flag ? (JSON.parse(p.allergies) as string[]) : [], mobile: c.me.role === "staff" ? "" : p.mobile, writes: await treats(c, a), pack: k && c.me.role !== "tenant" ? k : null,
+      ...card, allergies: card.flag ? (JSON.parse(p.allergies) as string[]) : [], mobile: c.me.role === "staff" ? "" : p.mobile, writes: await treats(c, a), pack: k && c.me.role !== "tenant" ? withoutPrice(c, k) : null,
       late: a.date < c.now.date || (a.date === c.now.date && a.start <= c.now.min), today: a.date === c.now.date, note: notes ? a.note : "", by: a.by && notes ? await doctorName(c.db, a.by) : "",
       will: await treats(c, a) && a.status === "inroom" ? (await plan(c, a)).say : "",
       record: chart ? (await c.db.get("select t.*, (select name from users u where u.id = t.operator) as operatorName from treatments t where t.appt = ?", a.id) ?? null) : null,
       last: chart && sv.treatment ? (await c.db.get("select t.area, t.energy, t.pulse, t.passes, t.shots, t.skin, a.date from treatments t join appts a on a.id = t.appt where t.patient = ? and a.service = ? and a.id <> ? and t.locked = 1 order by a.date desc, a.start desc", a.patient, a.service, a.id) ?? null) : null,
       team: chart ? await c.db.all<{ id: number; name: string }>("select id, name from users where active = 1 and role in ('owner','doctor','staff') order by id") : [],
       used: chart ? await c.db.all<{ name: string; qty: number }>("select i.name, -sum(m.qty) as qty from moves m join items i on i.id = m.item where m.ref = ? group by i.id", `visit-${a.id}`) : [],
-      uses, prep: (can(c, "session") || can(c, "clinical")) && !await tenantDoctor(c.db, a.doctor) ? uses.map(({ name, qty }) => ({ name, qty })) : [],
-      firstVisit: notes && !await c.db.get("select 1 from appts where patient = ? and status = 'done' and id <> ? and (date < ? or (date = ? and start < ?))", a.patient, a.id, a.date, a.date, a.start),
-      asked: notes && p.asked ? { at: p.asked, by: p.asked_by ? await doctorName(c.db, p.asked_by) : "" } : null,
+      uses, prep: (can(c, "session") || can(c, "clinical")) && !await tenantDoctor(c.db, a.doctor) ? uses.map(({ name, qty }) => ({ name, qty, warn: warn(name) })) : [],
+      firstVisit: chart && !await c.db.get("select 1 from appts where patient = ? and status = 'done' and id <> ? and (date < ? or (date = ? and start < ?))", a.patient, a.id, a.date, a.date, a.start),
+      asked: chart && p.asked ? { at: p.asked, by: p.asked_by ? await doctorName(c.db, p.asked_by) : "" } : null,
     };
   }),
 };
@@ -93,9 +122,10 @@ export const visitActs = {
     if (!(await service(c.db, a.service)).treatment) no("This visit is not a treatment.");
     if (a.status !== "inroom") no("Start the visit first.");
     gap(r);
+    const sv = await service(c.db, a.service), checked = await tenantDoctor(c.db, a.doctor) ? "" : await careful(c, a, sv.uses, i);
     await save(c, a, r, false);
-    await reacted(c, a, r, (await service(c.db, a.service)).name);
-    await log(c, "session", `Logged the session of ${p.name}`, p.id);
+    await reacted(c, a, r, sv.name);
+    await log(c, "session", `Logged the session of ${p.name}${checked}`, p.id);
     return { say: `Session saved. ${await doctorName(c.db, a.doctor)} finishes the visit` };
   }),
   "session.use": door("session", async (c, i) => {
@@ -113,7 +143,9 @@ export const visitActs = {
     if (a.status === "done") no("This session is already finished. Nothing was deducted again.");
     if (a.status !== "inroom") no("Start the visit first.");
     const r = await readRecord(c, i), how = await plan(c, a);
-    if (sv.treatment) { gap(r); await save(c, a, r, true); await reacted(c, a, r, sv.name); }
+    if (sv.treatment) gap(r);
+    const checked = how.kind === "tenant" ? "" : await careful(c, a, sv.uses, i);
+    if (sv.treatment) { await save(c, a, r, true); await reacted(c, a, r, sv.name); }
     // The usual consumables, unless staff already took them for this visit.
     if (how.kind !== "tenant") for (const u of sv.uses) {
       const had = (await c.db.get<{ n: number }>("select coalesce(-sum(qty), 0) n from moves where ref = ? and item = ?", `visit-${a.id}`, u.item))?.n ?? 0;
@@ -134,8 +166,10 @@ export const visitActs = {
     }
     await c.db.run("update appts set status = 'done', note = ?, by = ?, invoice = ? where id = ?", str(i, "note", 2000), c.me.id, invoice, a.id);
     if (sv.treatment && how.kind !== "tenant") for (const k of [7, 30]) await c.db.run("insert into follows (patient, why, date) values (?, ?, ?)", a.patient, `${k} days after ${sv.name}`, addDays(a.date, k));
-    if (sv.treatment && r.next && r.next > c.now.date) await followUp(c, { patient: a.patient, appt: a.id, service: sv.id, sessions: 1, date: r.next, today: false }, `Book the next ${sv.name}`, `visit-${a.id}`, false);
-    await log(c, "finish", `Finished ${name}, ${sv.name}${a.doctor === c.me.id ? "" : ` for ${await doctorName(c.db, a.doctor)}`}`, a.patient);
+    // One session of the doctor's plan is done. The others become the next plan.
+    const left = ((await c.db.get<{ sessions: number }>("select sessions from nexts where booked = ? and service = ? and status = 'booked' order by id desc", a.id, sv.id))?.sessions ?? 1) - 1, next = sv.treatment && r.next && r.next > c.now.date ? r.next : null;
+    if (next || left > 0) await followUp(c, { patient: a.patient, appt: a.id, service: sv.id, sessions: Math.max(1, left), date: next, today: false }, left > 0 ? `Book the next ${sv.name}, ${plural(left, "session")} left` : `Book the next ${sv.name}`, `visit-${a.id}`, false);
+    await log(c, "finish", `Finished ${name}, ${sv.name}${a.doctor === c.me.id ? "" : ` for ${await doctorName(c.db, a.doctor)}`}${checked}`, a.patient);
     return { say, invoice: can(c, "money") ? invoice : null };
   }),
   /** Gives a session back. The first deduction stays in the record. */
@@ -144,6 +178,7 @@ export const visitActs = {
     const u = await c.db.get<{ id: number; pack: number }>("select id, pack from pack_uses where appt = ? and reversed is null", a.id) ?? no("No package session was used here.");
     await c.db.run("update pack_uses set reversed = ? where id = ?", `${c.now.at} ${c.me.name}: ${why}`, u.id);
     await packUsed(c.db, u.pack);
+    await attach(c.db, a.patient, c.now.date);
     await log(c, "reverse", `Gave back a package session: ${why}`, a.patient);
     return { say: "The session is back in the package" };
   }),

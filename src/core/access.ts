@@ -53,6 +53,9 @@ export async function log(c: Ctx, act: string, what: string, patient: Id | null 
   await c.db.run("insert into audit (at, who, act, what, patient) values (?, ?, ?, ?, ?)", c.now.at, c.me.id, act, what, patient);
 }
 
+/** The record keeps every word. What a tenant doctor's patient said or had is cut off here for an owner who may not read it. */
+export const hush = (act: string, what: string): string => (act === "cancelled" || act === "noshow" ? what.replace(/ \([^]*\)$/, "") : ["photo", "call", "coming"].includes(act) ? what.replace(/: [^]*$/, "") : act === "undo" ? what.replace(/^(Undid: [^:]*): [^]*$/, "$1") : what);
+
 // ---------- patients ----------
 export interface PRow extends Row { id: number; no: string; name: string; tenant: number | null; mobile: string; allergies: string; active: number }
 /** Clinic doctors see clinic patients, a tenant doctor their own, treatment staff those of today. */
@@ -137,7 +140,9 @@ export async function takeBack(c: Ctx, id: Id): Promise<{ say: string }> {
     else await c.db.run(`update ${s.t} set ${keys.map((k) => `${k} = ?`).join(", ")} where id = ?`, ...v, s.id);
   }
   await c.db.run("delete from undos where id = ?", id);
-  await log(c, "undo", `Undid: ${u.say}`, null);
+  // An undone step still belongs to its patient in the record.
+  const last = JSON.parse(u.after || u.before || "{}") as Row, who = last["patient"];
+  await log(c, "undo", `Undid: ${u.say}`, typeof who === "number" ? who : null);
   return { say: "Undone" };
 }
 

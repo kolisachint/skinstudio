@@ -1,11 +1,11 @@
-import { can, type Ctx, door, log, patient, settings } from "./access";
+import { can, type Ctx, door, log, patient, reads, settings } from "./access";
 import { addDays, addMonth, date, type Db, daysFrom, dmy, type Id, type In, inr, int, isDate, list, need, no, opt, pick, plural, str, yes } from "./kit";
 import { MODES } from "./words";
 import { services } from "./diary";
 import { raise, returned } from "./asks";
 import { call, uncall } from "./flow";
 import { giveBack, items, saleWarning, take } from "./stock";
-import { member, packs, usedOf } from "./visits";
+import { attach, member, packs, usedOf } from "./visits";
 
 // Bills, payments, packages and memberships. Numbers are never reused and nothing is deleted.
 
@@ -57,7 +57,7 @@ export async function packUsed(db: Db, id: Id): Promise<void> {
   if (!k || k.closed || k.n <= 0) await uncall(db, "pack", String(id));
   else if (!await db.get("select 1 from follows where kind = 'pack' and ref = ?", String(id))) await packCall(db, id);
 }
-const memberCall = async (c: Ctx, m: { id: Id; patient: Id; name: string }, to: string): Promise<unknown> => await call(c.db, m.patient, "member", `${m.name} membership is paid until ${dmy(to)}`, addDays(to, -7), String(m.id));
+export const memberCall = async (c: { db: Db }, m: { id: Id; patient: Id; name: string }, to: string): Promise<unknown> => await call(c.db, m.patient, "member", `${m.name} membership is paid until ${dmy(to)}`, addDays(to, -7), String(m.id));
 const pay = async (c: Ctx, p: Id, invoice: string | null, paise: number, mode: string, reason = "") =>
   await c.db.run("insert into payments (invoice, patient, paise, mode, date, time, by, reason) values (?,?,?,?,?,?,?,?)", invoice, p, paise, mode, c.now.date, c.now.min, c.me.id, reason);
 async function get(c: Ctx, id: string): Promise<Bill> { return (await bills(c, "id = ?", id))[0] ?? no("That bill was not found.", 404); }
@@ -68,12 +68,15 @@ export async function billable(c: Ctx, i: In) {
   if (p.tenant !== null) no("The tenant doctor bills this patient.");
   return p;
 }
+/** The money of one day. `cash` is what should lie in the till, `out` what was paid out of it. */
 export async function closing(c: Ctx, on: string) {
   const modes = Object.fromEntries(MODES.map((m) => [m, 0])) as Record<string, number>;
   for (const r of await c.db.all<{ mode: string; n: number }>("select mode, sum(paise) n from payments where date = ? and mode <> 'Advance' group by mode", on)) modes[r.mode] = r.n;
   const billed = (await c.db.get<{ n: number }>(`select coalesce(sum(${TOTAL} - i.credit), 0) n from invoices i where i.date = ? and i.cancelled is null`, on))?.n ?? 0;
   const refunds = -((await c.db.get<{ n: number }>("select coalesce(sum(paise), 0) n from payments where date = ? and paise < 0 and mode <> 'Advance'", on))?.n ?? 0);
-  return { date: on, modes, billed, refunds, collected: Object.values(modes).reduce((a, b) => a + b, 0) };
+  // What the owner wrote down as paid out in cash is not in the till any more. Rent that came in as cash is.
+  const out = (await c.db.get<{ n: number }>("select coalesce(sum(case when kind = 'rent' then -paise else paise end), 0) n from expenses where date = ? and mode = 'Cash' and cancelled is null", on))?.n ?? 0;
+  return { cash: (modes["Cash"] ?? 0) - out, out, date: on, modes, billed, refunds, collected: Object.values(modes).reduce((a, b) => a + b, 0) };
 }
 
 export const billGets = {
@@ -131,6 +134,9 @@ export const billActs = {
         const it = (await items(c, `id = ${ref}`))[0] ?? no("Choose what to bill.");
         if (it.kind === "Consumable") no("Treatments use this up. It is not for sale.");
         const w = await saleWarning(c, it, p);
+        // A yes is for one line and for the quantity that was asked. A doctor who sells decides alone.
+        const over = w?.allowed && (allowed.has(w.allowed.ask) || qty > w.allowed.qty), alone = over && yes(i, "checked") && await reads(c, p);
+        if (w?.allowed && over && !alone) no(`${w.allowed.by} allowed ${w.allowed.qty} × ${it.name}. Ask again for more.`);
         if (w?.allowed) allowed.set(w.allowed.ask, `${w.allowed.by} allowed ${it.name}`);
         else if (w && (w.stop || !yes(i, "checked"))) no(w.say);
         stock.push({ id: ref, qty });
@@ -139,7 +145,7 @@ export const billActs = {
     }
     const id = await bill(c, p.id, out), from: string[] = [];
     for (const x of stock) from.push(...await take(c, x.id, x.qty, "sale", `Sold to ${p.name}`, id));
-    for (const ask of allowed.keys()) await c.db.run("update asks set used = ? where id = ?", id, ask);
+    for (const ask of allowed.keys()) await c.db.run("update asks set used = ?, status = 'closed', closed = coalesce(closed, ?) where id = ?", id, c.now.at, ask);
     await log(c, "bill", `Made ${id} for ${p.name}: ${out.map((l) => `${l.qty} × ${l.label}`).join(", ")}${out.some((l) => l.discount) ? `, ${inr(out.reduce((t, l) => t + l.discount, 0))} off` : ""}${[...allowed.values()].map((x) => `. ${x}`).join("")}`, p.id);
     return { say: from.length ? `Taken from batch ${from.join(" and ")}. Bill ${id} is ready` : `Bill ${id} is ready`, id };
   }),
@@ -180,6 +186,7 @@ export const billActs = {
     await c.db.run("update packs set closed = ? where invoice = ?", c.now.at, b.id);
     for (const k of ks) await uncall(c.db, "pack", String(k.id));
     for (const m of await c.db.all<{ id: number }>("select m.id from members m join lines l on l.kind = 'member' and l.ref = m.plan where l.invoice = ? and m.patient = ? and m.status <> 'cancelled'", b.id, b.patient)) await uncall(c.db, "member", String(m.id));
+    if (ks.length) await attach(c.db, b.patient, c.now.date);
     await settled(c, b.id);
     await returned(c, b.id, `The bill is cancelled${b.paid > 0 ? `. Returned ${inr(b.paid)}` : ""}`);
     const back = goods && yes(i, "restock") ? await giveBack(c, b.id, `Returned, ${b.id} cancelled`) : 0;
@@ -207,6 +214,8 @@ export const billActs = {
     const id = await bill(c, p.id, [{ kind: "pack", ref: l.id, label: l.name, qty: 1, paise: l.paise, discount, gst: l.gst }]);
     const k = await c.db.run("insert into packs (patient, plan, name, service, total, paise, expiry, invoice, sold) values (?,?,?,?,?,?,?,?,?)", p.id, l.id, l.name, l.service, l.sessions, l.paise - discount, addDays(c.now.date, l.days), id, c.now.date);
     await packCall(c.db, k);
+    // A visit that is booked already uses it, too. Otherwise the patient pays twice.
+    await attach(c.db, p.id, c.now.date);
     await log(c, "pack", `Sold the package ${l.name} to ${p.name}, ${id}`, p.id);
     return { say: `${l.name} is ready. Take the payment on ${id}`, id };
   }),
@@ -215,6 +224,7 @@ export const billActs = {
     if (!isDate(to) || to <= k.expiry || k.closed) return no("Choose a later date.");
     await c.db.run("update packs set expiry = ? where id = ?", to, k.id);
     await packCall(c.db, k.id, c.now.date);
+    await attach(c.db, k.patient, c.now.date);
     await log(c, "pack", `Extended the package ${k.name} from ${dmy(k.expiry)} to ${dmy(to)}: ${why}`, k.patient);
     return { say: "The package has more time" };
   }),
@@ -229,6 +239,7 @@ export const billActs = {
     await c.db.run("update invoices set credit = ? where id = ?", b.total - Math.max(used, b.paid - back), b.id);
     await c.db.run("update packs set closed = ? where id = ?", c.now.at, k.id);
     await uncall(c.db, "pack", String(k.id));
+    await attach(c.db, k.patient, c.now.date);
     await settled(c, b.id);
     await returned(c, b.id, `The package is closed. Returned ${inr(back)}`);
     await log(c, "refund", `Closed the package ${k.name}: ${plural(k.n, "session")} used, ${inr(back)} returned: ${why}`, k.patient);
@@ -279,7 +290,7 @@ export const billActs = {
     const on = date(i, "date"), counted = int(i, "counted", "Write how much cash you counted."), note = str(i, "note", 300);
     if (counted < 0) no("Write how much cash you counted.");
     if (on > c.now.date) no("Choose today or an earlier day.");
-    const old = await c.db.get<{ counted: number; at: string }>("select counted, at from closings where date = ?", on), expected = (await closing(c, on)).modes["Cash"] ?? 0, off = counted - expected;
+    const old = await c.db.get<{ counted: number; at: string }>("select counted, at from closings where date = ?", on), expected = (await closing(c, on)).cash, off = counted - expected;
     if (old && old.at.slice(0, 10) !== c.now.date && !can(c, "owner")) no("This day was closed already. Ask the owner.", 403);
     await c.db.run("insert into closings (date, expected, counted, note, by, at) values (?,?,?,?,?,?) on conflict (date) do update set expected = excluded.expected, counted = excluded.counted, note = excluded.note, by = excluded.by, at = excluded.at", on, expected, counted, note, c.me.id, c.now.at);
     await c.db.run("update asks set status = 'closed', closed = ? where kind = 'cash' and ref = ? and status <> 'closed'", c.now.at, on);

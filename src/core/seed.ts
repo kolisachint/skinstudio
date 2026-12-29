@@ -4,7 +4,8 @@ import { overlaps } from "./diary";
 import { call } from "./flow";
 import { makeLink } from "./links";
 import { raise } from "./asks";
-import { packUsed } from "./bills";
+import { memberCall, packUsed } from "./bills";
+import { DEMO_PASSWORD } from "./words";
 import { clinic, doctors, machines, rooms, staff } from "../content/clinic";
 import { products } from "../content/products";
 import { plain } from "../content/sample";
@@ -13,9 +14,14 @@ import { treatments } from "../content/treatments";
 // Two ways to start: an empty clinic with its lists, or the demo. Every person, number and price in the demo is invented.
 // Treatments, doctors, rooms and products come from src/content, the same files the website is built from.
 
-export const DEMO_PASSWORD = "skin-studio-demo";
+export { DEMO_PASSWORD };
 const DOCTORS = doctors.map(plain), login = (l: string) => [l, DOCTORS.find((d) => d.login === l)?.name ?? staff.find((x) => x.login === l)?.name ?? ""] as const;
 export const DEMO_LOGINS = [login("owner"), login("doctor"), login("reception"), login("staff"), login("tenant")];
+/** Who can sign in to the demo now, with the people that the owner added in Team. */
+export async function demoLogins(db: Db): Promise<{ login: string; name: string }[]> {
+  const all = await db.all<{ login: string; name: string }>("select login, name from users where active = 1 order by id"), at = (l: string) => { const n = DEMO_LOGINS.findIndex((x) => x[0] === l); return n < 0 ? DEMO_LOGINS.length : n; };
+  return all.sort((a, b) => at(a.login) - at(b.login)).map(({ login, name }) => ({ login, name }));
+}
 const CONSULT = 1, HOMEO = 2, LHR = 3, YAG = 4, HYDRA = 5, HIFU = 6, PRP = 7;
 const GRAPH = 1, NATRUM = 2, THUJA = 3, GEL = 4, RAZOR = 5, TIPS = 6, KIT = 7, SPF = 8, MOIST = 9, WASH = 10, SERUM = 11;
 
@@ -189,7 +195,8 @@ export async function demo(db: Db, now: Now, hash: (p: string) => string): Promi
   for (const [p, l, from] of [[17, 1, -12], [22, 2, -26]] as const) {
     const name = l === 1 ? "Glow" : "Care";
     line(p, d(from), 700, "member", l, `${name} membership, 1 month`, l === 1 ? 250_000 : 90_000, l === 1 ? 250_000 : 90_000, "UPI");
-    await db.run("insert into members (patient, plan, status, since, paid_from, paid_to) values (?,?,'active',?,?,?)", p, l, d(from), d(from), addDays(addMonth(d(from)), -1));
+    const to = addDays(addMonth(d(from)), -1);
+    await memberCall(C, { patient: p, name, id: await db.run("insert into members (patient, plan, status, since, paid_from, paid_to) values (?,?,'active',?,?,?)", p, l, d(from), d(from), to) }, to);
   }
   for (const [patient, pl, at, paid, mode] of PACKS) {
     const l = PLANS[pl];

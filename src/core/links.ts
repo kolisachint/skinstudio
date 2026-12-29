@@ -26,12 +26,13 @@ export async function makeLink(c: Ctx, p: { id: number; name: string }, kind: Li
   await log(c, "link", `Made a private link for ${p.name}: ${WHAT[kind].toLowerCase()}, open until ${dmy(ends)}`, p.id);
   return { say: "The link is ready", key, code, ends, what: WHAT[kind] };
 }
+const mayLink = (c: Ctx, k: LinkKind): boolean => (k !== "rx" || can(c, "clinical")) && (k !== "bill" || can(c, "money"));
 const later = (a: string, b: string): string => (a > b ? a : b);
 export const linkGets = {
   links: door("patients", async (c, i) => {
     const p = await patient(c, int(i, "patient"));
     const open = (await c.db.all<{ id: number; kind: LinkKind; ref: string; made: string; ends: string; opened: string | null; tries: number }>("select id, kind, ref, made, ends, opened, tries from links where patient = ? and closed is null and ends >= ? order by id desc", p.id, c.now.date))
-      .filter((l) => (l.kind !== "rx" || can(c, "clinical")) && (l.kind !== "bill" || can(c, "money"))).map((l) => ({ ...l, what: WHAT[l.kind], stuck: l.tries >= TRIES }));
+      .filter((l) => mayLink(c, l.kind)).map((l) => ({ ...l, what: WHAT[l.kind], stuck: l.tries >= TRIES }));
     return { open, visits: (await cards(c, "a.patient = ? and a.date >= ? and a.status in ('booked','confirmed')", p.id, c.now.date)).slice(0, 4).map(({ id, date, start, what, treatment, service }) => ({ id, date, start, what, treatment, service })) };
   }),
 } satisfies Record<string, Door<unknown>>;
@@ -49,6 +50,8 @@ export const linkActs = {
   }),
   "link.close": door("patients", async (c, i) => {
     const l = await c.db.get<{ id: number; patient: number; kind: LinkKind }>("select id, patient, kind from links where id = ? and closed is null", int(i, "id")) ?? no("That link is closed already.", 404), p = await patient(c, l.patient);
+    // Only links that this person has on the list.
+    if (!mayLink(c, l.kind)) no("That link is closed already.", 404);
     await c.db.run("update links set closed = ? where id = ?", c.now.at, l.id); await log(c, "link", `Closed a private link of ${p.name}: ${WHAT[l.kind].toLowerCase()}`, p.id);
     return { say: "The link no longer opens" };
   }),
@@ -122,7 +125,9 @@ export async function useLink(db: Db, now: Now, i: In): Promise<{ say: string }>
     if (step === "cancel") {
       if (a.date === now.date && a.start <= now.min) no("Your visit has begun by our clock. Please call us.");
       await t.run("update appts set status = 'cancelled', why = 'The patient cancelled on the private page', coming = '' where id = ?", a.id);
-      await settle(t, a.id); await freePlan(t, now.date, a.id); await call(t, l.patient, "cancelled", `Cancelled the visit on ${dmy(a.date)}, ${clock(a.start)}. Offer a new time`, now.date, String(a.id));
+      // One call is enough. With a doctor's plan it leads back to that plan.
+      const why = `Cancelled the visit on ${dmy(a.date)}, ${clock(a.start)}. Offer a new time`;
+      await settle(t, a.id); if (!await freePlan(t, now.date, a.id, why, now.date)) await call(t, l.patient, "cancelled", why, now.date, String(a.id));
       await outside(t, now, "cancelled", `Cancelled the visit on ${dmy(a.date)} through the private link`, l.patient);
       return { say: "Your visit is cancelled. We will call you and offer a new time" };
     }

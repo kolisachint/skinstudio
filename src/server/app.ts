@@ -7,7 +7,7 @@ import { act, get } from "../core/api";
 import { type Db, type In, No, no, type Now, nowAt, str } from "../core/kit";
 import { openLink, useLink, webRequest } from "../core/links";
 import { crypt } from "../core/office";
-import { base, demo, DEMO_LOGINS, DEMO_PASSWORD, demoShift } from "../core/seed";
+import { base, demo, demoLogins, DEMO_PASSWORD, demoShift } from "../core/seed";
 import { type Site } from "./site";
 import { backup, BadBackup, check, replace, rows } from "./backup";
 import { demoIn, makeTables, MIXED, numbers, openStore } from "./store";
@@ -65,19 +65,26 @@ export async function createApp(o: Options) {
     await db.run("insert into sessions (hash, user, created, seen) values (?,?,?,?)", sha(token), user, t, t);
     return json({ ok: true }, 200, { "set-cookie": setCookie(r, token, LONGEST / 1000) });
   }
+  /** Counts one more try under each name, unless one of them has reached its limit. Says how many the first name has now, or 0 when it is too late. */
+  const limited = async (t: number, names: [name: string, most: number][]): Promise<number> => await db.tx(async (q) => {
+    await q.run("delete from tries where at < ?", t - WINDOW);
+    const had = await Promise.all(names.map(async ([k]) => (await q.get<{ n: number }>("select count(*) n from tries where login = ?", k))?.n ?? 0));
+    if (names.some(([, most], k) => (had[k] ?? 0) >= most)) return 0;
+    for (const [k] of names) await q.run("insert into tries (login, at) values (?, ?)", k, t);
+    return (had[0] ?? 0) + 1;
+  });
   const DUMMY = crypt.hash("nobody has this password");
   async function login(r: Request, i: In, ip: string): Promise<Response> {
-    const name = str(i, "login", 80).toLowerCase(), pass = typeof i["password"] === "string" ? i["password"].slice(0, 200) : "", t = clock();
-    await db.run("delete from tries where at < ?", t - WINDOW);
-    const n = async (k: string) => (await db.get<{ n: number }>("select count(*) n from tries where login = ?", k))?.n ?? 0;
-    if (await n(name) >= 5 || await n(`ip ${ip}`) >= 30) no("Too many wrong tries. Wait 15 minutes, or ask the owner for a new password.", 403);
+    const name = str(i, "login", 80).toLowerCase(), here = `ip ${ip}`, pass = typeof i["password"] === "string" ? i["password"].slice(0, 200) : "", t = clock();
+    // Counted and written in one step, before the password is checked. Otherwise many tries at the same moment would all pass.
+    const tried = await limited(t, [[name, 5], [here, 30]]);
+    if (!tried) return no("Too many wrong tries. Wait 15 minutes, or ask the owner for a new password.", 403);
     const u = await db.get<{ id: number; name: string; role: Role; pass: string; active: number }>("select * from users where login = ?", name), ok = crypt.same(pass, u?.pass ?? DUMMY);
     if (!u || !ok || !u.active) {
-      await db.run("insert into tries (login, at) values (?, ?)", name, t); await db.run("insert into tries (login, at) values (?, ?)", `ip ${ip}`, t);
-      if (u && await n(name) === 5) await log({ db, me: { id: u.id, name: u.name, role: u.role }, now: now() }, "locked", `The login of ${u.name} is locked for 15 minutes after 5 wrong tries`);
+      if (u && tried === 5) await log({ db, me: { id: u.id, name: u.name, role: u.role }, now: now() }, "locked", `The login of ${u.name} is locked for 15 minutes after 5 wrong tries`);
       return no("The login name or the password is not right.", 401);
     }
-    await db.run("delete from tries where login = ?", name);
+    await db.run("delete from tries where login = ? or (login = ? and at = ?)", name, here, t);
     await log({ db, me: { id: u.id, name: u.name, role: u.role }, now: now() }, "login", "Signed in");
     return await enter(r, u.id);
   }
@@ -160,8 +167,10 @@ export async function createApp(o: Options) {
   }
   async function body(r: Request, max = 9_000_000): Promise<In> {
     if (Number(r.headers.get("content-length") ?? 0) > max) no("That is too large.");
-    const text = await r.text();
-    if (text.length > max) no("That is too large.");
+    // The length that the sender names can be wrong, so this counts what comes and stops in time.
+    const parts: Uint8Array[] = [], from = r.body?.getReader();
+    for (let n = 0, x = await from?.read(); x && !x.done; x = await from?.read()) { n += x.value.length; if (n > max) { await from?.cancel(); no("That is too large."); } parts.push(x.value); }
+    const text = Buffer.concat(parts).toString("utf8");
     try { const v: unknown = JSON.parse(text || "{}"); return typeof v === "object" && v !== null && !Array.isArray(v) ? (v as In) : {}; } catch { return no("That request was not clear."); }
   }
   const inner = (i: In): In => (typeof i["input"] === "object" && i["input"] !== null ? (i["input"] as In) : {});
@@ -189,15 +198,13 @@ export async function createApp(o: Options) {
       const users = await db.get("select 1 from users") !== undefined;
       let me = false;
       try { await signed(r); me = true; } catch { /* nobody is signed in */ }
-      return json({ me, setup: !users, clinic: (await settings(db)).clinic, demo: o.demo ? { logins: DEMO_LOGINS.map(([l, name]) => ({ login: l, name })), password: DEMO_PASSWORD } : null });
+      return json({ me, setup: !users, clinic: (await settings(db)).clinic, demo: o.demo ? { logins: await demoLogins(db), password: DEMO_PASSWORD } : null });
     }
     if (pathname === "/api/login") return await login(r, await body(r, 2000), ip);
     if (pathname.startsWith("/api/web/")) {
       // Open to everyone, so each address gets only so many calls in 15 minutes.
       const what = pathname.slice(9), k = `web ${what === "request" ? "ask" : "link"} ${ip}`, most = what === "request" ? 8 : 30, t = clock();
-      await db.run("delete from tries where at < ?", t - WINDOW);
-      if (((await db.get<{ n: number }>("select count(*) n from tries where login = ?", k))?.n ?? 0) >= most) no("Too many tries from here. Please wait 15 minutes, or call us.", 403);
-      await db.run("insert into tries (login, at) values (?, ?)", k, t);
+      if (!await limited(t, [[k, most]])) no("Too many tries from here. Please wait 15 minutes, or call us.", 403);
       const i = await body(r, 4000), out = what === "request" ? { say: (await webRequest(db, now(), i)).say } : what === "open" ? await openLink(db, now(), i) : what === "do" ? await useLink(db, now(), i) : no("That page was not found.", 404);
       changed();
       return json(what === "request" ? { say: (out as { say: string }).say } : out);

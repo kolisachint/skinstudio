@@ -1,5 +1,6 @@
 import { type Ctx, doctorName, doctors, door, log, patient, record, settings, signature, tenantDoctor, treats, undoable, visit } from "./access";
-import { raise } from "./asks";
+import { endYes, quiet, raise } from "./asks";
+import { bills } from "./bills";
 import { add, cards, service } from "./diary";
 import { addDays, type Db, type Id, inr, int, isDate, list, need, no, plural, str, strs, weekday, yes } from "./kit";
 import { become, lead, type RxLine } from "./people";
@@ -30,32 +31,48 @@ export async function settle(db: Db, appt: Id): Promise<void> { await db.run("up
 
 // ---------- what the doctor wants next ----------
 export interface NewPlan { patient: Id; appt: Id | null; service: Id; sessions: number; date: string | null; today: boolean }
-/** The plan as the desk reads it. It never holds notes. */
-export interface Slip { id: Id; what: string; service: Id; sessions: number; date: string | null; today: boolean }
+/** The plan as the desk reads it. It never holds notes. `doctor` is who should do it: the doctor of the visit, or for a treatment that this doctor does not do, one who does. */
+export interface Slip { id: Id; what: string; service: Id; doctor: Id; sessions: number; date: string | null; today: boolean }
 export async function slip(db: Db, id: Id): Promise<Slip | null> {
-  const n = await db.get<{ id: number; what: string; service: number; sessions: number; date: string | null; today: number }>("select n.id, s.name as what, n.service, n.sessions, n.date, n.today from nexts n join services s on s.id = n.service where n.id = ? and n.status = 'open'", id);
-  return n ? { ...n, today: n.today === 1 } : null;
+  const n = await db.get<{ id: number; what: string; service: number; sessions: number; date: string | null; today: number; of: number }>("select n.id, s.name as what, n.service, n.sessions, n.date, n.today, coalesce(a.doctor, n.by) as of from nexts n join services s on s.id = n.service left join appts a on a.id = n.appt where n.id = ? and n.status = 'open'", id);
+  if (!n) return null;
+  const { of, today, ...x } = n, all = await doctors(db), able = all.filter((d) => d.does.includes(n.service) && d.tenant === (all.find((o) => o.id === of)?.tenant ?? false));
+  return { ...x, doctor: (able.find((d) => d.id === of) ?? able[0])?.id ?? of, today: today === 1 };
 }
 export async function dropPlan(db: Db, id: Id): Promise<void> { await db.run("update nexts set status = 'dropped' where id = ?", id); await uncall(db, "book", String(id)); }
-/** Writes the plan of one visit. An older open one of the same visit makes way. */
-async function plan(c: Ctx, n: NewPlan): Promise<Id> {
-  for (const o of await c.db.all<{ id: number }>("select id from nexts where patient = ? and appt is not distinct from ? and status = 'open'", n.patient, n.appt)) await dropPlan(c.db, o.id);
-  return await c.db.run("insert into nexts (patient, appt, service, sessions, date, today, by, made) values (?,?,?,?,?,?,?,?)", n.patient, n.appt, n.service, n.sessions, n.date, n.today ? 1 : 0, c.me.id, c.now.at);
+/** When reception calls about a next visit: two days before, or on the next open day. */
+const ringOn = async (db: Db, today: string, date: string | null): Promise<string> => { const early = date ? addDays(date, -2) : ""; return early > today ? early : await openDay(db, today); };
+/** Writes the plan of one visit, and the call that keeps it from being forgotten until it is booked. An older open one of the same visit or for the same treatment makes way. */
+async function plan(c: Ctx, n: NewPlan, why = ""): Promise<Id> {
+  for (const o of await c.db.all<{ id: number }>("select id from nexts where patient = ? and (appt is not distinct from ? or service = ?) and status = 'open'", n.patient, n.appt, n.service)) await dropPlan(c.db, o.id);
+  const id = await c.db.run("insert into nexts (patient, appt, service, sessions, date, today, by, made) values (?,?,?,?,?,?,?,?)", n.patient, n.appt, n.service, n.sessions, n.date, n.today ? 1 : 0, c.me.id, c.now.at);
+  await call(c.db, n.patient, "book", why || `Book ${(await service(c.db, n.service)).name}`, await ringOn(c.db, c.now.date, n.today ? null : n.date), String(id));
+  return id;
 }
-/** A date that the doctor wrote in a session or a prescription becomes the plan of that visit. If the doctor planned something else, that stays and reception gets a call instead. `ring` adds the call two days before in any case. */
-export async function followUp(c: Ctx, n: NewPlan & { date: string }, why: string, ref: string, ring: boolean): Promise<void> {
-  const had = n.appt ? await c.db.get<{ id: number; service: number; status: string }>("select id, service, status from nexts where patient = ? and appt = ? and status <> 'dropped' order by id desc", n.patient, n.appt) : undefined, early = addDays(n.date, -2), day = early > c.now.date ? early : n.date;
-  if (had && had.service !== n.service) { await call(c.db, n.patient, "book", why, day, ref); return; }
-  if (had && !ring) return;
-  const id = await plan(c, n);
-  if (ring) await call(c.db, n.patient, "book", why, day, String(id));
+/** What follows a session or a prescription becomes the plan of that visit: the date that the doctor wrote, or the sessions that are left. An open plan for the same treatment gets the new date. If the doctor planned something else, that stays and reception gets a call instead. */
+export async function followUp(c: Ctx, n: NewPlan, why: string, ref: string, again: boolean): Promise<void> {
+  const had = n.appt ? await c.db.get<{ id: number; service: number; status: string }>("select id, service, status from nexts where patient = ? and appt = ? and status <> 'dropped' order by id desc", n.patient, n.appt) : undefined;
+  if (had && had.service !== n.service) { await call(c.db, n.patient, "book", why, await ringOn(c.db, c.now.date, n.date), ref); return; }
+  if (had?.status === "booked" && !again) return;
+  // The same treatment may also wait from an earlier visit. It is one plan, and it belongs to the newest visit now.
+  const open = had?.status === "open" ? had : await c.db.get<{ id: number }>("select id from nexts where patient = ? and service = ? and status = 'open' order by id desc", n.patient, n.service);
+  if (!open) { await plan(c, n, why); return; }
+  if (n.date) { await c.db.run("update nexts set date = ?, today = 0, appt = coalesce(?, appt) where id = ?", n.date, n.appt, open.id); await call(c.db, n.patient, "book", why, await ringOn(c.db, c.now.date, n.date), String(open.id)); }
 }
-/** The visit that was booked from a plan is off: the plan is open again and reception gets a call. */
-export async function freePlan(db: Db, today: string, appt: Id): Promise<void> {
-  for (const n of await db.all<{ id: number; patient: number; name: string }>("select n.id, n.patient, s.name from nexts n join services s on s.id = n.service where n.booked = ? and n.status = 'booked' order by n.id", appt)) {
+/** The visit that was booked from a plan is off: the plan is open again and reception gets a call. Says whether there was a plan. */
+export async function freePlan(db: Db, today: string, appt: Id, why = "", on = ""): Promise<boolean> {
+  const all = await db.all<{ id: number; patient: number; name: string }>("select n.id, n.patient, s.name from nexts n join services s on s.id = n.service where n.booked = ? and n.status = 'booked' order by n.id", appt);
+  for (const n of all) {
     await db.run("update nexts set status = 'open', booked = null where id = ?", n.id);
-    await call(db, n.patient, "book", `Book ${n.name}`, await openDay(db, today), String(n.id));
+    await call(db, n.patient, "book", why || `Book ${n.name}`, on || await openDay(db, today), String(n.id));
   }
+  return all.length > 0;
+}
+/** The plan that a new booking of this treatment belongs to: the newest open one, or one whose visit was missed. */
+export async function planFor(db: Db, patient: Id, sv: Id): Promise<Id | null> {
+  const n = await db.get<{ id: number; status: string }>("select id, status from nexts where patient = ? and service = ? and (status = 'open' or (status = 'booked' and booked in (select id from appts where status = 'noshow'))) order by id desc", patient, sv);
+  if (n?.status === "booked") await db.run("update nexts set status = 'open', booked = null where id = ?", n.id);
+  return n?.id ?? null;
 }
 /** Marks a plan as booked, and takes its call away. */
 export async function takePlan(c: Ctx, id: Id, patient: Id, sv: Id, appt: Id): Promise<void> {
@@ -94,11 +111,11 @@ export const flowActs = {
     const a = await visit(c, int(i, "id")), p = await patient(c, a.patient);
     if (a.status !== "done" && !(a.status === "cancelled" && await refusedAt(c.db, a.id))) no("The visit is not finished yet.");
     if (a.away) no(`${p.name} has gone home already.`);
-    const due = (await cards(c, "a.id = ?", a.id))[0]?.due ?? 0;
+    const due = (await bills(c, "patient = ? and due > 0 and date >= ?", p.id, a.date)).reduce((t, b) => t + b.due, 0);
     return await undoable(c, "appts", a.id, `${p.name} can go home${due > 0 ? `. ${inr(due)} is still open` : ""}`, async () => { await c.db.run("update appts set away = ? where id = ?", c.now.at, a.id);
-      // Nothing was booked: the plan becomes a call, so that nobody is forgotten.
+      // The plan has its call since it was written. If somebody ended that call and booked nothing, it comes back.
       const n = await c.db.get<{ id: number; name: string; date: string | null }>("select n.id, s.name, n.date from nexts n join services s on s.id = n.service where n.appt = ? and n.status = 'open' order by n.id desc", a.id);
-      if (n && !await c.db.get("select 1 from follows where kind = 'book' and ref = ? and done is null", String(n.id))) await call(c.db, p.id, "book", `Book ${n.name}`, n.date && addDays(n.date, -2) > c.now.date ? addDays(n.date, -2) : await openDay(c.db, c.now.date), String(n.id));
+      if (n && !await c.db.get("select 1 from follows where kind = 'book' and ref = ? and done is null", String(n.id))) await call(c.db, p.id, "book", `Book ${n.name}`, await ringOn(c.db, c.now.date, n.date), String(n.id));
       await log(c, "away", `${p.name} went home${due > 0 ? `, ${inr(due)} open` : ""}`, p.id); });
   }),
   // ---------- the doctor ----------
@@ -110,7 +127,11 @@ export const flowActs = {
     if (!sv.active || !(await doctors(c.db)).some((d) => (tenant ? d.id === a.doctor : !d.tenant) && d.does.includes(sv.id))) no(`Nobody here does ${sv.name} now.`);
     if (sessions < 1 || sessions > 50) no("Choose between 1 and 50 sessions.");
     if (on && on < c.now.date) no("Choose a day that is still to come.");
+    // The printed prescription still says when to come back. A treatment does not replace that visit, so it stays as a call. A new plan for the check itself does.
+    const x = await c.db.get<{ id: number; root: number | null; follow: string }>("select id, root, follow from rx where appt = ? and replaced is null and follow > ? order by id desc", a.id, c.now.date), check = x && await c.db.get("select 1 from nexts n join services s on s.id = n.service where n.appt = ? and n.status = 'open' and s.treatment = 0", a.id);
     const id = await plan(c, { patient: p.id, appt: a.id, service: sv.id, sessions, date: today ? c.now.date : on, today });
+    if (x && !sv.treatment) await uncall(c.db, "book", `rx-${x.root ?? x.id}`);
+    else if (x && check) await call(c.db, p.id, "book", "Follow-up visit is due. Book it", await ringOn(c.db, c.now.date, x.follow), `rx-${x.root ?? x.id}`);
     await log(c, "plan", `Planned ${plural(sessions, "session")} of ${sv.name} for ${p.name}`, p.id);
     return { say: `Reception books ${sv.name}`, id };
   }),
@@ -125,17 +146,26 @@ export const flowActs = {
   "patient.asked": door("clinical", async (c, i) => {
     const p = await record(c, int(i, "id"));
     if (!Array.isArray(i["allergies"])) no("Choose the allergies, or none.");
-    const a = strs(i, "allergies");
+    const a = strs(i, "allergies"), other = JSON.stringify([...a].sort()) !== JSON.stringify(list<string>(p.allergies).sort());
     await c.db.run("update patients set allergies = ?, history = ?, asked = ?, asked_by = ? where id = ?", JSON.stringify(a), typeof i["history"] === "string" ? str(i, "history", 4000) : (p["history"] as string), c.now.at, c.me.id, p.id);
-    await log(c, "asked", `Asked ${p.name} about allergies and history`, p.id);
+    if (other) await endYes(c.db, p.id);
+    await log(c, "asked", `Asked ${p.name} about allergies and history${other ? ", allergies changed" : ""}`, p.id);
     return { say: a.length ? `Saved for ${p.name}: ${plural(a.length, "allergy", "allergies")}` : `Saved for ${p.name}: no allergies` };
   }),
-  /** The patient does not agree. Reception hears the name and the treatment, and the reason stays in the record. */
+  /** Reception printed a prescription. The paper leaves the clinic, so the record says who printed it. */
+  "desk.printed": door("desk", async (c, i) => {
+    const x = await c.db.get<{ patient: number; doctor: number }>("select patient, doctor from rx where id = ?", int(i, "id")) ?? no("That prescription was not found.", 404), p = await patient(c, x.patient);
+    if (p.tenant !== null || await tenantDoctor(c.db, x.doctor)) no("That prescription was not found.", 404);
+    await log(c, "print", `Printed a prescription of ${p.name}`, p.id);
+    return { say: "" };
+  }),
+  /** The patient does not agree, before the treatment or in the room. Reception hears the name and the treatment, and the reason stays in the record. */
   "consent.refuse": door("clinical", async (c, i) => {
     const a = await visit(c, int(i, "appt")), p = await patient(c, a.patient), sv = await service(c.db, a.service);
     if (!await treats(c, a)) no(`Only ${await doctorName(c.db, a.doctor)} can write this down.`, 403);
     if (!sv.treatment) no("This visit needs no signed form.");
-    if (a.status !== "arrived") no("This is for someone who is waiting for the treatment.");
+    if (a.status !== "arrived" && a.status !== "inroom") no("This is for someone who is here for the treatment.");
+    if (await c.db.get("select 1 from treatments where appt = ?", a.id)) no("The session is written down already. Finish the visit.");
     const why = need(i, "why", "Write the reason in a few words.", 3).slice(0, 200);
     return await undoable(c, "appts", a.id, `${p.name} does not have ${sv.name} today. Reception knows`, async () => {
       await c.db.run("update appts set status = 'cancelled', why = ?, coming = '' where id = ?", why, a.id); await settle(c.db, a.id);
@@ -156,6 +186,7 @@ export const flowActs = {
     if (c.me.role !== "tenant") no("Only the tenant doctor sends patients to the clinic.", 403);
     const p = await record(c, int(i, "patient", "Choose a patient.")), say = str(i, "say", 120);
     if (!yes(i, "agreed")) no(`Ask ${p.name} first if the clinic may have the name and the number.`);
+    await quiet(c, say, p.id);
     if (await c.db.get("select 1 from leads where source = 'Tenant doctor' and name = ? and mobile = ? and status not in ('converted','lost')", p.name, p.mobile)) no(`Reception has ${p.name} on the list already.`);
     await c.db.run("insert into referrals (doctor, name, mobile, note, date, by) values (?,?,?,?,?,?)", c.me.id, p.name, p.mobile, say, c.now.date, c.me.id);
     await c.db.run("insert into leads (name, mobile, interest, source, status, next, offers, made, by) values (?,?,?,'Tenant doctor','new',?,0,?,?)", p.name, p.mobile, say, c.now.date, c.now.at, c.me.id);

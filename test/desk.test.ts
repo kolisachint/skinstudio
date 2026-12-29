@@ -5,7 +5,7 @@ import { clinic } from "./help";
 
 // The rules behind reception's screens, without a screen.
 
-const NOW = "2026-12-29", plan = (over: Partial<Slip> = {}): Slip => ({ id: 7, what: "Hydrafacial", service: 5, sessions: 4, date: "2027-01-05", today: false, ...over });
+const NOW = "2026-12-29", plan = (over: Partial<Slip> = {}): Slip => ({ id: 7, what: "Hydrafacial", service: 5, doctor: 2, sessions: 4, date: "2027-01-05", today: false, ...over });
 
 test("a wish becomes the first free time in that part of the day", () => {
   const times = [615, 630, 645, 660, 690, 735, 750, 975, 990];
