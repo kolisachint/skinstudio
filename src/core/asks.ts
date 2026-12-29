@@ -16,6 +16,8 @@ export async function raise(db: Db, now: Now, a: NewAsk): Promise<Id> {
 export interface AskCard {
   id: Id; kind: AskKind; urgent: boolean; title: string; say: string; by: string; byJob: string; to: string; made: string; patient: Id | null; patientName: string; appt: Id | null; invoice: string | null; item: Id | null; itemName: string;
   status: "open" | "coming" | "answered" | "closed"; taken: string; answer: string; yes: boolean | null; mine: boolean; canAnswer: boolean; yesNo: boolean;
+  /** What it is about, when this person cannot open it. */
+  cannot: string;
 }
 interface ARow extends Row {
   id: number; kind: string; by: number | null; to_user: number | null; to_role: string; urgent: number; say: string; patient: number | null; appt: number | null; invoice: string | null; item: number | null; ref: string; made: string; status: string; taken: number | null; answer: string; yes: number | null; used: string | null;
@@ -51,7 +53,7 @@ async function card(c: Ctx, r: ARow): Promise<AskCard> {
     id: r.id, kind, urgent: r.urgent === 1, title, say, by: r.byName ?? (kind === "question" ? "The patient" : "The app"), byJob: r.byRole ? ROLE[r.byRole] : "", to: r.toName ?? (r.to_role === "any" ? "Anyone free" : ROLE[r.to_role as Role] ?? ""), made: r.made,
     patient: name ? r.patient : null, patientName: name, appt: r.seesVisit === 1 ? r.appt : null, invoice, item: opens ? r.item : null, itemName: thing, status: r.status as AskCard["status"], taken: r.takenName ?? "",
     answer: kind === "problem" && desk && r.status === "answered" ? `${called(r.takenName, r.takenShort)} has seen it` : r.answer, yes: r.yes === null ? null : r.yes === 1, mine,
-    canAnswer: ["open", "coming"].includes(r.status) && await c.db.get(`select 1 from asks a where a.id = ? and ${forMe(c)}`, r.id) !== undefined, yesNo: YESNO.includes(kind),
+    canAnswer: ["open", "coming"].includes(r.status) && await c.db.get(`select 1 from asks a where a.id = ? and ${forMe(c)}`, r.id) !== undefined, yesNo: YESNO.includes(kind), cannot: "",
   };
 }
 /** The three numbers on Today. */

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { clock, dmy, inr, weekday } from "../core/kit";
 import type { Acts, Out } from "../core/api";
 import { line, type Panel, useApp, useGet, useSend } from "./client";
-import { called, Empty, More, Wait, waLink } from "./bits";
+import { Back, called, Empty, More, Wait, waLink } from "./bits";
 import { Icon } from "./icons";
 
 // Private links for a patient: one thing at a time, a code on another way, and a list of what is still open.
@@ -28,7 +28,8 @@ export function Links({ from }: { from: Extract<Panel, { kind: "link" }> }) {
         {mobile && <a className="btn" href={waLink(mobile, text)} target="_blank" rel="noreferrer"><Icon n="calls" />Send with WhatsApp</a>}
         <button className={`btn ${mobile ? "ghost" : ""}`} onClick={copy}>{copied === "yes" ? <><Icon n="check" size={20} />Copied, without the code</> : "Copy the link"}</button>
         <p className="sr" role="status">{copied === "yes" ? "The link is copied, without the code" : ""}</p>
-        {copied === "no" && <p className="warn" role="alert">Copying is not allowed here. Select this link and copy it.<span className="linktext">{url}</span></p>}</div>
+        {copied === "no" && <p className="warn" role="alert">Copying is not allowed here. Select this link and copy it.<span className="linktext">{url}</span></p>}
+        <Back to={from.back} /></div>
       <p className="hush">The code shows only now. The page opens until {dmy(made.ends)}, and locks after 5 wrong codes.</p>
       <More say="More about this link">
         {framed && line.local ? <button className="link" onClick={() => window.parent.postMessage({ skin: "open", page: "my", key: made.key }, "*")}>See what {short} sees</button> : <a className="link" href={url} target="_blank" rel="noreferrer">See what {short} sees</a>}
@@ -44,7 +45,7 @@ export function Links({ from }: { from: Extract<Panel, { kind: "link" }> }) {
       {bills.map((b) => <button className="row" disabled={busy} key={b.id} onClick={() => make("link.bill", { id: b.id })}><span><b>Bill {b.id}</b><span>{dmy(b.date)}, {inr(b.total)}{b.due > 0 ? `, ${inr(b.due)} due` : ", paid"}</span></span></button>)}
       {rx.map((m) => <button className="row" disabled={busy} key={m.key} onClick={() => make("link.rx", { id: Number(m.id) })}><span><b>Prescription, {dmy(m.date)}</b><span>{m.detail}</span></span></button>)}
       {visits.length + bills.length + rx.length === 0 && <Empty>Nothing to send yet. Book a visit first.</Empty>}
-    </div>
+    </div><Back to={from.back} />
     {(open.data?.open.length ?? 0) > 0 && <><h3>Open links</h3><div className="rows">{open.data?.open.map((l) => <div className="row" key={l.id}><span><b>{l.what}</b><span>{l.stuck ? "Locked after 5 wrong codes" : l.opened ? `Opened ${dmy(l.opened)}, ${l.opened.slice(11)}` : "Not opened yet"}. Until {dmy(l.ends)}</span></span><button className="btn small ghost" onClick={() => void app.do("link.close", { id: l.id })}>Close it</button></div>)}</div></>}
   </>;
 }
