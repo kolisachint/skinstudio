@@ -1,16 +1,18 @@
 # The Skin Studio
 
-Clinic management for The Skin Studio, Pune. This branch holds three clickable prototypes to choose from. The full app is not built yet.
+Clinic management for The Skin Studio, Pune. The owner chose the Animated prototype on 29-12-2026. The full app is being built in that design on this branch.
 
 | Prototype | Idea |
 |---|---|
 | Simple | One person and one button at a time |
-| Animated | The clinic as a live floor. People move through it |
+| Animated, chosen | The clinic as a live floor. People move through it |
 | Professional | Everything on one desk, with keyboard shortcuts |
 
 All people, numbers and prices are invented.
 
 ## Look at them
+
+The chosen design is [`skinstudio-v1.html`](docs/design/prototype/skinstudio-v1.html). [SYNC.md](docs/design/prototype/SYNC.md) says how it changes.
 
 Open a file from [`docs/design/prototype`](docs/design/prototype) in a browser. Each file is complete by itself. It shows the live app in a desktop and an iPhone frame, in light and dark, with a name for every screen.
 
