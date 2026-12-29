@@ -131,7 +131,7 @@ export function Book({ from, booked }: { from: Extract<Panel, { kind: "book" }>;
       {!walk && <><h3>Day</h3><Days value={date} set={setDate} ahead={8} /></>}
       {!walk && ok && slots.data && <><h3>Time</h3>
         {why && <motion.p className="warn" role="alert" key={why} initial={{ x: 0 }} animate={{ x: [0, -8, 8, -5, 0] }}>{why} {near.length ? "Close by:" : ""}</motion.p>}
-        <div className="chips">{(why && near.length ? near : times.filter((t) => t % 30 === 0 || t === at)).map((t) => <button type="button" key={t} aria-pressed={at === t} onClick={() => setAt(t)}>{clock(t)}</button>)}</div>
+        <div className="chips" role="group" aria-label="Time">{(why && near.length ? near : times.filter((t) => t % 30 === 0 || t === at)).map((t) => <button type="button" key={t} aria-pressed={at === t} onClick={() => setAt(t)}>{clock(t)}</button>)}</div>
         {times.length === 0 && !why && <Empty>Nothing is free that day{chosen ? ` with ${chosen.short}` : ""}. Try another day.</Empty>}</>}
       {walk ? <button className="btn" disabled={!ok || busy} onClick={() => run(async () => { const r = await app.do("visit.walkin", { patient: who, service, plan }); if (r) { setMade(r); await booked?.(); } })}>Check in now</button>
         : <button className="btn" disabled={!ok || at === null || Boolean(why) || !chosen || busy} onClick={() => run(async () => { const r = await app.do("visit.book", { patient: who, service, doctor: chosen?.id, date, start: at, plan }); if (r) { setMade(r); await booked?.(); } })}>{ok && at !== null && !why ? `Book ${clock(at)}` : "Book"}</button>}

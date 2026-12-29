@@ -248,3 +248,27 @@ test("a body that is longer than it says is stopped on the way", async () => {
   const more = new ReadableStream<Uint8Array>({ pull: async (q) => { if (sent > 40_000_000) q.close(); else { sent += 1_000_000; q.enqueue(new Uint8Array(1_000_000).fill(32)); } } });
   const r = await c.app.answer(new Request("http://localhost/api/login", { method: "POST", headers: { "x-skin": "1" }, body: more, duplex: "half" } as RequestInit)); expect([r.status, sent < 5_000_000]).toEqual([400, true]);
 });
+
+// The second round.
+test("nobody learns a name of the other practice by asking whether a time is free", async () => {
+  const ask = (patient: number, doctor: number) => ({ patient, service: 1, doctor, date: DAY, start: 735 });
+  expect((await tenant.refused("get", "clash", ask(8, 3))).code).toBe(404); expect((await doctor.refused("get", "clash", ask(24, 1))).code).toBe(404);
+  expect((await desk.get("clash", ask(8, 1))).why).toContain("Neha Jadhav");
+});
+test("the stock list tells treatment staff what happened, and names only today's treatment patients", async () => {
+  await desk.do("bill.make", { patient: 17, lines: [{ kind: "product", ref: SPF, qty: 1 }] });
+  const said = (await Promise.all([4, 6, 7, SPF].map((id) => staff.get("item", { id })))).flatMap((x) => x.moves.map((m) => m.why)).join(" ");
+  expect(said).not.toContain("Sunita Gaikwad"); expect(said).not.toContain("Deepa Iyer"); expect(said).toContain("Used in a visit");
+  expect((await owner.get("item", { id: SPF })).moves.map((m) => m.why).join(" ")).toContain("Sold to Deepa Iyer");
+});
+test("only the owner reads what a treatment uses up, and reception not from a visit either", async () => {
+  expect((await owner.get("me")).services.some((s) => s.uses.length)).toBe(true);
+  for (const p of [doctor, desk, staff, tenant]) expect((await p.get("me")).services.every((s) => s.uses.length === 0)).toBe(true);
+  const id = (await desk.get("day")).visits.find((v) => v.service === HYDRA)?.id; expect((await desk.get("visit", { id })).uses).toEqual([]);
+});
+test("removing a person also clears an enquiry that was never joined to them", async () => {
+  await desk.do("lead.save", { name: "zed erase", mobile: "00000 00991", interest: "Hydrafacial", source: "WhatsApp", next: NEXT });
+  const id = (await owner.do("patient.add", { name: "Zed Erase", mobile: "0000000991", age: 40, gender: "F", source: "Google", notice: true })).id;
+  await owner.do("patient.erase", { id, why: "Asked by letter" });
+  expect(JSON.stringify(await rows("select * from leads"))).not.toMatch(/zed erase/i);
+});

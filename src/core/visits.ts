@@ -108,7 +108,7 @@ export const visitGets = {
       last: chart && sv.treatment ? (await c.db.get("select t.area, t.energy, t.pulse, t.passes, t.shots, t.skin, a.date from treatments t join appts a on a.id = t.appt where t.patient = ? and a.service = ? and a.id <> ? and t.locked = 1 order by a.date desc, a.start desc", a.patient, a.service, a.id) ?? null) : null,
       team: chart ? await c.db.all<{ id: number; name: string }>("select id, name from users where active = 1 and role in ('owner','doctor','staff') order by id") : [],
       used: chart ? await c.db.all<{ name: string; qty: number }>("select i.name, -sum(m.qty) as qty from moves m join items i on i.id = m.item where m.ref = ? group by i.id", `visit-${a.id}`) : [],
-      uses, prep: (can(c, "session") || can(c, "clinical")) && !await tenantDoctor(c.db, a.doctor) ? uses.map(({ name, qty }) => ({ name, qty, warn: warn(name) })) : [],
+      uses: chart ? uses : [], prep: (can(c, "session") || can(c, "clinical")) && !await tenantDoctor(c.db, a.doctor) ? uses.map(({ name, qty }) => ({ name, qty, warn: warn(name) })) : [],
       firstVisit: chart && !await c.db.get("select 1 from appts where patient = ? and status = 'done' and id <> ? and (date < ? or (date = ? and start < ?))", a.patient, a.id, a.date, a.date, a.start),
       asked: chart && p.asked ? { at: p.asked, by: p.asked_by ? await doctorName(c.db, p.asked_by) : "" } : null,
     };

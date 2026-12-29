@@ -1,4 +1,4 @@
-import { can, type Ctx, door, log, patient, reads, settings, type PRow, seesAllergies } from "./access";
+import { can, type Ctx, door, log, patient, reads, settings, type PRow, seesAllergies, visitSql } from "./access";
 import { addDays, type Db, date, daysFrom, type Id, type In, int, list, need, no, opt, pick, plural, str, strs } from "./kit";
 import { arrived, orders } from "./asks";
 import { FLAG, type Flag } from "./words";
@@ -76,8 +76,10 @@ export const stockGets = {
     const it = (await items(c, `id = ${int(i, "id")}`))[0] ?? no("That item was not found.", 404);
     if (c.me.role === "reception" && it.kind === "Consumable") no("That item was not found.", 404);
     const batches = (await c.db.all<Batch & Record<string, never>>("select * from batches where item = ? and qty > 0 order by expiry, id", it.id)).map((b) => ({ ...b, dead: b.expiry < c.now.date, cost: money(c) ? b.cost : 0 }));
+    // Treatment staff know today's treatment patients and nobody else, so the list says to them only what happened to the rest.
+    const today = c.me.role === "staff" ? new Set((await c.db.all<{ id: number }>(`select a.id from appts a where ${visitSql(c)}`)).map((a) => `visit-${a.id}`)) : null;
     return { ...it, contains: await inside(c, it), buy: money(c) ? it.buy : 0, batches, first: batches.find((b) => !b.dead)?.id ?? null, order: (await orders(c)).get(it.id) ?? null,
-      moves: can(c, "stockIn") ? await c.db.all<{ id: number; qty: number; kind: string; why: string; date: string; time: number; no: string; who: string }>("select m.id, m.qty, m.kind, m.why, m.date, m.time, b.no, u.name as who from moves m join batches b on b.id = m.batch join users u on u.id = m.by where m.item = ? order by m.id desc limit 60", it.id) : [] };
+      moves: can(c, "stockIn") ? (await c.db.all<{ id: number; qty: number; kind: string; why: string; date: string; time: number; no: string; who: string; ref: string | null }>("select m.id, m.ref, m.qty, m.kind, m.why, m.date, m.time, b.no, u.name as who from moves m join batches b on b.id = m.batch join users u on u.id = m.by where m.item = ? order by m.id desc limit 60", it.id)).map(({ ref, ...m }) => ({ ...m, why: !today ? m.why : m.kind === "sale" ? "Sold" : m.kind === "use" && !today.has(ref ?? "") ? "Used in a visit" : m.why })) : [] };
   }),
   /** The people this item can be sold to. */
   buyers: door("money", async (c, i) => {

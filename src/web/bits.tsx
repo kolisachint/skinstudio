@@ -129,9 +129,9 @@ export function Form({ title, children, send, go, busy, extra, off = false }: { 
   return <form className="form" noValidate onSubmit={(e: FormEvent) => { e.preventDefault(); if (!busy && !off) void send(); }}>{title && <h2>{title}</h2>}{children}<div className="acts"><button className="btn" disabled={busy || off}>{go}</button>{extra}</div></form>;
 }
 /** Asks for a reason before a step that cannot be taken back. */
-export function Because({ ask, go, send, children, off = false, label = "Reason", keep = "Keep it", main = false }: { ask: string; go: string; send: (why: string) => Promise<unknown>; children?: ReactNode; off?: boolean; label?: string; keep?: string; main?: boolean }) {
+export function Because({ ask, go, send, children, off = false, label = "Reason", keep = "Keep it", main = false, of }: { ask: string; go: string; send: (why: string) => Promise<unknown>; children?: ReactNode; off?: boolean; label?: string; keep?: string; main?: boolean; of?: string }) {
   const [why, set] = useState<string | null>(null), [busy, run] = useState(false);
-  if (why === null) return <button type="button" className={main ? "btn" : "btn ghost"} onClick={() => set("")}>{ask}</button>;
+  if (why === null) return <button type="button" className={main ? "btn" : "btn ghost"} aria-label={of && `${ask}: ${of}`} onClick={() => set("")}>{ask}</button>;
   return <form className="warn" onSubmit={(e) => { e.preventDefault(); if (busy) return; run(true); void send(why).finally(() => run(false)); }}>{children}<label>{label}<input autoFocus value={why} onChange={(e) => set(e.target.value)} /></label><div className="acts"><button className="btn" disabled={why.trim().length < 3 || busy || off}>{go}</button><button type="button" className="btn ghost" onClick={() => set(null)}>{keep}</button></div></form>;
 }
 /** Finds a patient by name, mobile or number, and offers to add a new one. */

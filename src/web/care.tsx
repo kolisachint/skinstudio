@@ -1,13 +1,15 @@
 import { motion } from "motion/react";
-import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { STATUS } from "../core/words";
 import type { Slip } from "../core/flow";
 import { addDays, addMonth, clock, dmy, plural, weekday } from "../core/kit";
 import { type Panel, useApp, useGet, useNow, useSend } from "./client";
-import { Allergy, Area, Because, Chips, Days, Empty, Face, Field, first, Form, More, Open, Tick, Wait } from "./bits";
+import { Allergy, Area, Because, Chips, Empty, Face, Field, first, Form, More, Open, Tick, Wait } from "./bits";
 import { Path, step } from "./floor";
 import { Icon, type IconName } from "./icons";
 import { Ring } from "./people";
+import { Move } from "./diary";
+import { Tel } from "./desk";
 
 // One visit, and what the doctor and the treatment staff do around it.
 
@@ -52,8 +54,7 @@ export function useHere(patient: number) {
 const wished = (w: string): string => { const m = /(\d\d)-(\d\d)-(\d{4})/.exec(w); return m ? `${m[3]}-${m[2]}-${m[1]}` : ""; };
 
 export function Visit({ id }: { id: number }) {
-  const app = useApp(), { can, me } = app, now = useNow(), q = useGet("visit", { id }), a = q.data, [moving, setMoving] = useState(false), [moved, setMoved] = useState(""), [date, setDate] = useState<string | null>(null), wish = wished(a?.wants ?? ""), [busy, run] = useSend();
-  const on = date ?? (wish >= now.date ? wish : a && a.date > now.date ? a.date : now.date), slots = useGet(moving && a ? "slots" : null, { date: on, service: a?.service, patient: a?.patient, ignore: id }), free = useMemo(() => slots.data ?? [], [slots.data]);
+  const app = useApp(), { can, me } = app, now = useNow(), q = useGet("visit", { id }), a = q.data, [moving, setMoving] = useState(false), wish = wished(a?.wants ?? ""), [busy, run] = useSend();
   if (!a) return <Wait q={q}>{null}</Wait>;
   const early = ["booked", "confirmed"].includes(a.status), here = a.status === "arrived", room = a.status === "inroom", done = a.status === "done", off = ["cancelled", "noshow"].includes(a.status), book = can("book"), live = book && (early || here), past = a.date < now.date, staff = me.role === "staff";
   const r = a.record as Record<string, string | number | null> | null, writer = r?.["by"] !== me.id ? a.team.find((t) => t.id === r?.["by"])?.name ?? "" : "", saved = staff && a.ready, prep = (room && !a.ready) || (!past && (here || early)) ? a.prep.filter((u) => (a.used.find((x) => x.name === u.name)?.qty ?? 0) < u.qty) : [];
@@ -62,7 +63,7 @@ export function Visit({ id }: { id: number }) {
   const move = (say: string): Step => ({ say, go: () => setMoving(true) }), confirm: Step = { say: "They confirmed", go: () => app.do("visit.confirm", { id }) }, noshow = async () => { if (await app.do("visit.close", { id, as: "noshow" })) app.close(); }, pay: Step = { say: a.due > 0 ? "Take the payment" : "Open the bill", go: { kind: "bill", id: a.invoice ?? "" } };
   const next: Step | null = a.next && !saved ? { say: a.next.word, off: Boolean(a.hold) && !a.next.ask, go: a.next.ask ? () => step(app, a) : async () => { const starts = here; if (await app.do(starts ? "visit.start" : "visit.arrive", { id }) && !(starts && a.writes)) app.close(); } } : null;
   // Nobody has asked a new patient about allergies: that comes before the visit starts or ends.
-  const ask: Step | null = a.firstVisit && !a.asked && a.writes && (here || room) ? { say: "Any allergy?", go: { kind: "asked", patient: a.patient } } : null, again: Step = { say: "Book a new time", go: { kind: "book", who: a.patient, service: a.service, doctor: a.doctor } };
+  const unasked = !a.asked && !a.allergies.length && a.writes && (here || room), ask: Step | null = unasked ? { say: "Any allergy?", go: { kind: "asked", patient: a.patient } } : null, again: Step = { say: "Book a new time", go: { kind: "book", who: a.patient, service: a.service, doctor: a.doctor } };
   const main: Step | null = atDesk ? { say: "At the desk", go: { kind: "desk", appt: id } } : ask && !past ? ask
     : past && early && book ? { say: "Did not come", go: noshow } : live && (a.wants || past) ? move("Move to another time") : next ? next : a.status === "booked" && book ? confirm
     : off && book ? again : a.invoice && a.due > 0 && can("money") ? pay : null;
@@ -82,7 +83,8 @@ export function Visit({ id }: { id: number }) {
   const side = list.filter(([yes, s]) => yes && s.say !== main?.say && !(s.say === "Move" && main?.say === "Move to another time")).map(([, s]) => s), cancel = live || (done && a.pack && can("owner"));
   const facts = [
     saved ? `Saved. ${a.short} can finish now.` : a.ready && a.next && `${writer ? `${first(writer)} has written the session. ` : "The session is written. "}Ready for you to finish.`,
-    a.firstVisit && (early || here || room) && `First visit.${early ? "" : a.asked ? (a.allergies.length ? "" : " No allergies.") : " Nobody has asked about allergies yet."}`,
+    a.firstVisit && (early || here || room) && `First visit.${!early && a.asked && !a.allergies.length ? " No allergies." : ""}`,
+    unasked && "Nobody has asked about allergies yet.",
     early && (a.lateMins >= me.settings.lateCall ? `${plural(a.lateMins, "minute")} late.${a.coming ? ` They said: ${a.coming}.` : ""}` : a.coming && `${a.coming}.`),
     a.expected !== null && !(early && a.late) && !(here && a.mine) && (here ? a.expected > now.min + 1 : a.expected > a.start + 4) && `${a.short} is free at about ${clock(a.expected)}.`,
     a.wants && `Asks for ${a.wants.charAt(0).toLowerCase() === "a" ? a.wants.toLowerCase() : a.wants}.`,
@@ -92,15 +94,12 @@ export function Visit({ id }: { id: number }) {
   return (
     <>
       <motion.div className={`tone-${a.tone}`} initial={{ scale: 0.4, rotate: -14 }} animate={{ scale: 1, rotate: 0 }}><Face name={a.name} big tone={a.tone} /></motion.div>
-      <h2>{a.name}</h2><p>{a.what} with {a.short}<br />{dmy(a.date)}, {clock(a.start)} to {clock(a.start + a.mins)}, {a.roomName.toLowerCase()}{a.mobile && <><br />{a.mobile}</>}</p>
+      <h2>{a.name}</h2><p>{a.what} with {a.short}<br />{dmy(a.date)}, {clock(a.start)} to {clock(a.start + a.mins)}, {a.roomName.toLowerCase()}{a.mobile && <><br /><Tel mobile={a.mobile} kind="link" label={`Call ${a.name}, ${a.mobile}`}>{a.mobile}</Tel></>}</p>
       <Path status={a.status} />{off && <p className="warn">{a.status === "noshow" ? "Did not come" : STATUS[a.status]}{a.why ? `: ${a.why}` : ""}</p>}
       <Allergy of={a.allergies} /><Careful of={(room && !a.ready) || (!past && (here || early)) ? a.prep : []} />
       {facts.length > 0 && <ul className="brief" data-part="What to know">{facts.map((f) => <li key={f}>{f}</li>)}</ul>}
       {a.pack && <Ring k={a.pack} />}
-      {moved ? <div className="stack"><Lead>Moved to {moved}</Lead>{a.mobile && <Open quiet={false} to={{ kind: "link", patient: a.patient, name: a.name, mobile: a.mobile, visit: id, back: { kind: "visit", id } }}>Send the new time</Open>}<button className="btn ghost" onClick={() => app.close()}>Close</button></div>
-        : moving ? <div className="stack"><Lead>Choose another time</Lead><Days value={on} set={setDate} ahead={8} />
-          {!slots.data && <Wait q={slots}>{null}</Wait>}{free.map((d) => { const half = d.times.filter((t) => t % 30 === 0); return <div className="stack" key={d.id}><h4>{d.short}</h4><div className="chips">{(half.length ? half : d.times).map((t) => <button key={t} disabled={busy} aria-label={`${clock(t)} with ${d.short}`} onClick={() => run(async () => { if (await app.do("visit.move", { id, date: on, start: t, doctor: d.id })) { setMoving(false); setMoved(`${dmy(on)}, ${clock(t)}`); } })}>{clock(t)}</button>)}</div>{d.times.length === 0 && <Empty>Nothing is free that day.</Empty>}</div>; })}
-          <button className="btn ghost" onClick={() => setMoving(false)}>Keep the time</button></div>
+      {moving ? <><Lead>Choose another time</Lead><Move id={id} day={wish || null} part={/, (morning|afternoon|evening)$/.exec(a.wants)?.[1] ?? ""} back={() => setMoving(false)} /></>
         : <div className="stack">
           {!a.next && here && (past || staff || !a.hold) && <Empty>{past ? "This visit was not started that day. Move it, or cancel it." : staff && a.treatment ? `${a.short} explains the treatment and the patient signs first.` : `${a.short} starts this visit.`}</Empty>}{!a.next && room && <Empty>{a.short} finishes this visit.</Empty>}
           {a.hold && <Empty>{a.hold}.</Empty>}

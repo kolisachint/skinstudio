@@ -205,7 +205,7 @@ export const diaryGets = {
   }),
   /** Visits that nobody finished: all of earlier days, and today's once the clinic has closed. For the desk also the finished ones of earlier days that nobody sent home. */
   unfinished: door("book", async (c) => await cards(c, "((a.date <= ? and a.status in ('booked','confirmed','arrived','inroom')) or (a.date < ? and a.status = 'done' and a.away is null and ? = 1))", c.now.min >= (await settings(c.db)).close ? c.now.date : addDays(c.now.date, -1), c.now.date, can(c, "desk") ? 1 : 0)),
-  clash: door("book", async (c, i) => { const w = wish(i, c), f = fit(await board(c, w.date), w, opt(i, "ignore") ?? undefined); return { why: "why" in f ? f.why : null }; }),
+  clash: door("book", async (c, i) => { const w = wish(i, c); await patient(c, w.patient); const f = fit(await board(c, w.date), w, opt(i, "ignore") ?? undefined); return { why: "why" in f ? f.why : null }; }),
 };
 
 async function moving(c: Ctx, id: Id): Promise<ARow> {

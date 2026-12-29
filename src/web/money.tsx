@@ -121,8 +121,8 @@ export function Sell({ who: first, item }: { who?: number | undefined; item?: nu
       })}
       {check && !stop && <label className="tick"><input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} /><span>I have checked this with the patient</span></label>}
       <button className={`btn ${stop ? "ghost" : ""}`} disabled={who === null || !lines.length || Boolean(bad) || stop || (check && !sure) || busy} onClick={() => run(async () => { const r = await app.do("bill.make", { patient: who, checked: sure, lines: lines.map((l) => ({ kind: l.kind, ref: l.ref, qty: l.qty, discount: off(l) })) }); if (r) app.open({ kind: "bill", id: r.id }); })}>Make the bill</button>
-      <h3>Treatments</h3><div className="chips">{c.services.map((s) => <button key={s.id} onClick={() => add({ kind: "service", ref: s.id, name: s.name, paise: s.paise })}>{s.name}</button>)}</div>
-      <h3>Products</h3><div className="chips">{c.products.map((s) => <button key={s.id} disabled={s.usable === 0} onClick={() => add({ kind: "product", ref: s.id, name: s.name, paise: s.paise })}>{s.name}</button>)}</div>
+      <h3>Treatments</h3><div className="chips" role="group" aria-label="Treatments">{c.services.map((s) => <button key={s.id} onClick={() => add({ kind: "service", ref: s.id, name: s.name, paise: s.paise })}>{s.name}</button>)}</div>
+      <h3>Products</h3><div className="chips" role="group" aria-label="Products">{c.products.map((s) => <button key={s.id} disabled={s.usable === 0} onClick={() => add({ kind: "product", ref: s.id, name: s.name, paise: s.paise })}>{s.name}</button>)}</div>
       {who !== null && <Open to={{ kind: "advance", patient: who }}>Take an advance instead</Open>}
     </>
   );
@@ -130,8 +130,8 @@ export function Sell({ who: first, item }: { who?: number | undefined; item?: nu
 interface Warning { item: number; name: string; say: string; stop: boolean; ask: boolean; by?: string }
 /** What the seller must know about each product for this patient. An allergy is a question for a doctor, a missing prescription is not. `by` is the doctor who allowed it today. */
 function useWarn(goods: L[], who: number | null): Warning[] {
-  const id = (n: number) => goods[n]?.ref, on = (n: number) => (goods[n] && who ? "buyers" as const : null), a = useGet(on(0), { id: id(0) }).data, b = useGet(on(1), { id: id(1) }).data, c = useGet(on(2), { id: id(2) }).data, d = useGet(on(3), { id: id(3) }).data;
-  return [a, b, c, d].flatMap((l, n): Warning[] => {
+  const id = (n: number) => goods[n]?.ref, on = (n: number) => (goods[n] && who ? "buyers" as const : null), got = [0, 1, 2, 3, 4, 5].map((n) => useGet(on(n), { id: id(n) }).data);
+  return got.flatMap((l, n): Warning[] => {
     const g = goods[n];
     if (!l || !g || who === null) return [];
     const p = l.find((x) => x.id === who), w = p?.warn, base = { item: g.ref, name: g.name };
