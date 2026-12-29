@@ -1,5 +1,5 @@
 import { AnimatePresence, motion, MotionConfig } from "motion/react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, type Ref, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Right } from "../core/access";
 import { clock, dmy } from "../core/kit";
@@ -30,7 +30,8 @@ function Root() {
   const ask = useCallback(() => { line.send("/api/state", {}).then((v) => { setS(v as State); setLost(""); }, (e: Refused) => { setLost(e.message); setTimeout(ask, 4000); }); }, []);
   useEffect(ask, [ask]);
   if (!s) return <div className="sign"><p className="hush" role="status">{lost || "One moment…"}</p></div>;
-  return s.me ? <Shell leave={(say) => { forget(); replay(); setWhy(say); setS({ ...s, me: false }); ask(); }} /> : <Door key={why} s={s} why={why} done={() => { forget(); replay(); setWhy(""); ask(); }} />;
+  // Whoever asked the device for less motion gets that at the door too.
+  return <MotionConfig reducedMotion="user">{s.me ? <Shell leave={(say) => { forget(); replay(); setWhy(say); setS({ ...s, me: false }); ask(); }} /> : <Door key={why} s={s} why={why} done={() => { forget(); replay(); setWhy(""); ask(); }} />}</MotionConfig>;
 }
 /** An address can name one thing: #visit-12, #patient-3, #bill-INV-0201, #enquiry-7 or #enquiry-latest. It opens after signing in. */
 function named(at: string): { view: string; panel: Panel | null } {
@@ -50,9 +51,11 @@ function Title({ say }: { say: string }) {
   useEffect(() => { document.title = `${say}, ${me.settings.clinic}`; return () => { document.title = me.settings.clinic; }; }, [say, me.settings.clinic]);
   return <h1 className="sr" ref={ref} tabIndex={-1}>{say}</h1>;
 }
+/** Takes a message away when its time is over, but not while someone points at it or stands in it with the keyboard. */
+const fade = (id: number, ms: number, drop: () => void): void => { setTimeout(() => { const el = document.getElementById(`say-${id}`); if (el && (el.matches(":hover") || el.contains(document.activeElement))) fade(id, 1500, drop); else drop(); }, ms); };
 const hash = () => { try { return location.hash.slice(1) || "floor"; } catch { return "floor"; } };
 function Shell({ leave }: { leave: (why: string) => void }) {
-  const [me, setMe] = useState<Me | null>(null), [version, setVersion] = useState(0), [start] = useState(() => named(hash())), [view, setView] = useState(start.view), [panel, setPanel] = useState<Panel | null>(start.panel), [note, setNote] = useState<Note | null>(null), [bell, setBell] = useState<{ id: number; say: string; to: Panel } | null>(null), narrow = useNarrow(), [off, setOff] = useState(false), count = useRef(0);
+  const [me, setMe] = useState<Me | null>(null), [version, setVersion] = useState(0), [start] = useState(() => named(hash())), [view, setView] = useState(start.view), [panel, setPanel] = useState<Panel | null>(start.panel), [note, setNote] = useState<Note | null>(null), [wrong, setWrong] = useState<Note | null>(null), [bell, setBell] = useState<{ id: number; say: string; to: Panel } | null>(null), narrow = useNarrow(), [off, setOff] = useState(false), count = useRef(0);
   const refresh = useCallback(() => setVersion((n) => n + 1), []), out = useRef(leave);
   out.current = leave;
   useEffect(() => { line.send("/api/get", { name: "me" }, { quiet: version > 0 }).then((v) => { setMe(v as Me); setOff(false); }, (e: Refused) => (e.code === 401 ? out.current(e.message === "Sign in first." ? "" : e.message) : setOff(true))); }, [version]);
@@ -67,8 +70,8 @@ function Shell({ leave }: { leave: (why: string) => void }) {
     for (const e of ["pointerdown", "keydown"]) document.addEventListener(e, touch, { passive: true, capture: true });
     return () => { for (const e of ["pointerdown", "keydown"]) document.removeEventListener(e, touch, { capture: true }); clearInterval(t); document.removeEventListener("visibilitychange", back); window.removeEventListener("hashchange", move); };
   }, [refresh]);
-  const tell = useCallback((say: string, bad = false, undo?: number) => { const id = ++count.current; setNote({ id, say, bad, ...(undo === undefined ? {} : { undo }) }); setTimeout(() => setNote((n) => (n?.id === id ? null : n)), undo ? 9000 : bad ? 7000 : 4500); }, []);
-  const ring = useCallback((say: string, to: Panel) => { const id = ++count.current; setBell({ id, say, to }); setTimeout(() => setBell((n) => (n?.id === id ? null : n)), 15_000); }, []);
+  const tell = useCallback((say: string, bad = false, undo?: number) => { const id = ++count.current, set = bad ? setWrong : setNote; set({ id, say, bad, ...(undo === undefined ? {} : { undo }) }); if (!bad) setWrong(null); fade(id, undo ? 20_000 : bad ? 7000 : 4500, () => set((n) => (n?.id === id ? null : n))); }, []);
+  const ring = useCallback((say: string, to: Panel) => { const id = ++count.current; setBell({ id, say, to }); fade(id, 15_000, () => setBell((n) => (n?.id === id ? null : n))); }, []);
   // Whoever has the list open has seen the news.
   useEffect(() => { if (panel?.kind === "asks") setBell(null); }, [panel, bell]);
   useEffect(() => { const hear = (e: Event) => tell(String((e as CustomEvent).detail)); window.addEventListener("say", hear); return () => window.removeEventListener("say", hear); }, [tell]);
@@ -95,13 +98,18 @@ function Shell({ leave }: { leave: (why: string) => void }) {
         </div>
       </div>
       <AnimatePresence>{panel && <Drawer key={JSON.stringify(panel)} close={() => setPanel(null)}><Inside p={panel} /></Drawer>}</AnimatePresence>
-      <div className="toasts" role="status" aria-live="polite"><AnimatePresence mode="popLayout">
-        {note && <motion.div key={note.id} className={note.bad ? "toast bad" : "toast"} initial={{ opacity: 0, y: -40, scale: 0.8 }} animate={note.bad ? { opacity: 1, y: 0, scale: 1, x: [0, -10, 9, -6, 3, 0] } : { opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, scale: 0.9, y: -20 }} transition={{ ...springy, x: { duration: 0.45 } }}>
-          <Icon n={note.bad ? "alert" : "check"} /><span>{note.say}</span>{note.undo !== undefined ? <button onClick={() => { setNote(null); void app.do("undo", { id: note.undo }); }}>Undo</button> : <button onClick={() => setNote(null)}>OK</button>}</motion.div>}
-        {bell && panel?.kind !== "asks" && <motion.div key={bell.id} className="toast" initial={{ opacity: 0, y: -40, scale: 0.8 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, scale: 0.9, y: -20 }}><Icon n="help" /><span>{bell.say}</span><button onClick={() => { setPanel(bell.to); setBell(null); }}>Open</button></motion.div>}
-      </AnimatePresence></div>
+      <div className="toasts"><div role="status" aria-live="polite"><AnimatePresence mode="popLayout">
+        {note && <Toast key={note.id} id={note.id} icon="check" say={note.say}>{note.undo !== undefined ? <><button onClick={() => { setNote(null); void app.do("undo", { id: note.undo }); }}>Undo</button><button className="shut" aria-label="Close the message" onClick={() => setNote(null)}><Icon n="close" size={20} /></button></> : <button onClick={() => setNote(null)}>OK</button>}</Toast>}
+        {bell && panel?.kind !== "asks" && <Toast key={bell.id} id={bell.id} icon="help" say={bell.say}><button onClick={() => { setPanel(bell.to); setBell(null); }}>Open</button></Toast>}
+      </AnimatePresence></div><div role="alert"><AnimatePresence mode="popLayout">
+        {wrong && <Toast key={wrong.id} id={wrong.id} icon="alert" say={wrong.say} bad><button onClick={() => setWrong(null)}>OK</button></Toast>}
+      </AnimatePresence></div></div>
     </MotionConfig></AppContext>
   );
+}
+/** One message on top. Bad news shakes once, and is read out at once. After a press on the keyboard the focus goes back into the panel or the page. */
+function Toast({ id, icon, say, bad = false, children, ref }: { id: number; icon: IconName; say: string; bad?: boolean; children: ReactNode; ref?: Ref<HTMLDivElement> }) {
+  return <motion.div ref={ref} id={`say-${id}`} className={bad ? "toast bad" : "toast"} onClick={(e) => { if (!e.detail) document.querySelector<HTMLElement>(".drawer, main h1")?.focus({ preventScroll: true }); }} initial={{ opacity: 0, y: -40, scale: 0.8 }} animate={bad ? { opacity: 1, y: 0, scale: 1, x: [0, -10, 9, -6, 3, 0] } : { opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, scale: 0.9, y: -20 }} transition={{ ...springy, x: { duration: 0.45 } }}><Icon n={icon} /><span>{say}</span>{children}</motion.div>;
 }
 /** The line under the header: demo data, the clinic's time, and trouble with the connection. */
 function Strip({ off }: { off: boolean }) {
