@@ -5,6 +5,7 @@ import { advance, bills, closing, DUE } from "./bills";
 import { items } from "./stock";
 import { type Export, EXPORTS, FLAG, MODES } from "./words";
 import { KIND, years } from "./visits";
+import { askCounts } from "./asks";
 
 // The owner's side: home figures, money out, reports, the team, settings, and one patient's data on request.
 
@@ -58,7 +59,7 @@ async function sheet(c: Ctx, k: Export, from: string, to: string): Promise<{ hea
   return { head: ["Name", "Mobile", "Interest", "Source", "Status", "Next step", "Added", "Offers allowed"], rows: (await c.db.all<{ name: string; mobile: string; interest: string; source: string; status: string; next: string | null; made: string; offers: number }>("select * from leads where substr(made, 1, 10) between ? and ? order by id", from, to)).map((l) => [l.name, l.mobile, l.interest, l.source, l.status, l.next ? dmy(l.next) : "", dmy(l.made), l.offers ? "Yes" : "No"]) };
 }
 
-const PUBLIC = ["clinic", "address", "phone", "gstin", "open", "close", "closed", "idle", "staffDiscount", "gstIncluded", "rxDays", "recordYears", "sources", "expenseKinds", "crossFinish", "ownerTenantNotes", "receptionAllergies", "homeoPacks", "referralOffers", "demo"] as const satisfies readonly (keyof Settings)[];
+const PUBLIC = ["clinic", "address", "phone", "gstin", "open", "close", "closed", "idle", "lateCall", "lateMove", "staffDiscount", "gstIncluded", "rxDays", "recordYears", "sources", "expenseKinds", "crossFinish", "ownerTenantNotes", "receptionAllergies", "homeoPacks", "referralOffers", "demo"] as const satisfies readonly (keyof Settings)[];
 export const officeGets = {
   /** Who is signed in, and the lists every screen needs. */
   me: door(null, async (c) => {
@@ -76,13 +77,14 @@ export const officeGets = {
     const money = can(c, "money"), stock = can(c, "stock"), d = c.now.date;
     const flags = stock ? (await items(c, "active = 1")).filter((i) => i.flags.length && (c.me.role !== "reception" || i.kind !== "Consumable")) : [];
     return {
-      calls: can(c, "follow") ? await sum(c, `select count(*) n from follows f join patients p on p.id = f.patient where f.done is null and f.date <= ? and p.active = 1 and ${c.me.role === "tenant" ? `p.tenant = ${c.me.id}` : c.me.role === "doctor" ? "p.tenant is null" : "true"}`, d) : 0,
+      calls: can(c, "follow") ? await sum(c, `select count(*) n from follows f join patients p on p.id = f.patient where f.done is null and f.date <= ? and p.active = 1 and ${c.me.role === "tenant" ? `p.tenant = ${c.me.id}` : c.me.role === "doctor" ? "p.tenant is null" : "true"} and ${money ? "true" : "f.kind not in ('due','pack','member')"}`, d) : 0,
       collected: money ? (await closing(c, d)).collected : 0, dues: money ? await sum(c, `select coalesce(sum(x), 0) n from (select ${DUE} as x from invoices i) where x > 0`) : 0,
       stock: flags.slice(0, 6).map((i) => ({ id: i.id, name: i.name, say: FLAG[i.flags[0] ?? "low"] })), alerts: flags.length,
       leads: can(c, "leads") ? await sum(c, "select count(*) n from leads where next <= ? and status not in ('converted','lost')", d) : 0,
       ending: money ? await sum(c, "select count(*) n from packs k join invoices i on i.id = k.invoice where i.cancelled is null and k.closed is null and k.expiry between ? and ? and k.total > (select count(*) from pack_uses u where u.pack = k.id and u.reversed is null)", d, addDays(d, 30)) : 0,
       unconfirmed: can(c, "book") ? await sum(c, `select count(*) n from appts a where a.date = ? and a.status = 'booked' and ${visitSql(c)}`, await nextOpen(c)) : 0, next: await nextOpen(c),
       setup: can(c, "owner") ? await gaps(c) : [],
+      ...await askCounts(c), request: can(c, "desk") ? await newest(c) : null, requests: can(c, "desk") ? await sum(c, "select count(*) n from leads where status = 'new' and by is null") : 0,
     };
   }),
   report: door("owner", async (c, i) => await report(c, ...range(c, i))),
@@ -106,6 +108,11 @@ export const officeGets = {
     backups: await c.db.all<{ id: number; at: string; file: string; bytes: number; how: string; tested: string | null }>("select * from backups order by id desc limit 20"), backupPass: (await settings(c.db)).backupPass !== "",
   })),
 };
+/** The latest person who asked for a visit on the website. */
+async function newest(c: Ctx): Promise<{ id: Id; name: string; what: string; wish: string } | null> {
+  const l = await c.db.get<{ id: number; name: string; what: string; day: string | null; part: string }>("select l.id, l.name, coalesce(s.name, l.interest) as what, l.day, l.part from leads l left join services s on s.id = l.service where l.status = 'new' and l.by is null order by l.made desc, l.id desc");
+  return l ? { id: l.id, name: l.name, what: l.what, wish: [l.day ? `${weekday(l.day).slice(0, 3)} ${dmy(l.day)}` : "Any day", l.part.toLowerCase()].filter(Boolean).join(", ") } : null;
+}
 async function nextOpen(c: Ctx): Promise<string> { let d = addDays(c.now.date, 1); for (let k = 0; k < 7 && (await settings(c.db)).closed.includes(weekday(d)); k++) d = addDays(d, 1); return d; }
 /** What the owner still has to fill in before real use. */
 export async function gaps(c: Ctx): Promise<string[]> {
@@ -222,6 +229,7 @@ export const officeActs = {
     if (!s.clinic) no("Write the clinic's name.");
     if (s.close <= s.open || s.close > 1440) no("The clinic closes before it opens.");
     if (s.idle < 1 || s.idle > 240) no("Sign out after 1 to 240 minutes.");
+    if (s.lateCall < 5 || s.lateMove > 120 || s.lateMove < s.lateCall) no("Call after 5 to 120 minutes, and offer a new time at the same moment or later.");
     if (s.staffDiscount > 100) no("The discount limit is at most 100%.");
     if (s.recordYears < 3) no("Keep records for at least 3 years.");
     if (!s.sources.length || !s.expenseKinds.length) no("Keep at least one entry in each list.");
@@ -288,12 +296,14 @@ export const officeActs = {
     await c.db.run("update photos set data = '', removed = coalesce(removed, ?) where patient = ?", c.now.at, p.id);
     await c.db.run("update consents set signer = 'Removed', signature = '' where patient = ?", p.id);
     await c.db.run("update treatments set note = '', adverse = '' where patient = ?", p.id);
-    await c.db.run("update appts set note = '' where patient = ?", p.id);
+    await c.db.run("update appts set note = '', why = '', coming = '', wants = '' where patient = ?", p.id);
     await c.db.run("update rx set replaced = null where patient = ?", p.id);
     await c.db.run("delete from rx where patient = ?", p.id);
     await c.db.run("delete from follows where patient = ?", p.id);
+    await c.db.run("delete from nexts where patient = ?", p.id);
+    await c.db.run("update asks set say = '', answer = '', status = 'closed', closed = coalesce(closed, ?) where patient = ?", c.now.at, p.id);
     await c.db.run("update links set closed = ? where patient = ? and closed is null", c.now.at, p.id);
-    await c.db.run("update leads set name = 'Removed', mobile = '', note = '' where patient = ?", p.id);
+    await c.db.run("update leads set name = 'Removed', mobile = '', interest = '', note = '', service = null, day = null, part = '' where patient = ?", p.id);
     await c.db.run("update referrals set name = 'Removed', mobile = '', note = '' where patient = ?", p.id);
     await log(c, "erase", `Removed the personal data of ${p.no}: ${why}`, p.id);
     return { say: `The personal data of ${p.no} is removed` };
@@ -305,14 +315,18 @@ async function uses(c: Ctx, i: In): Promise<string> {
   const it = (await c.db.all<{ id: Id }>("select id from items where kind = 'Consumable'")).map((x) => x.id);
   return JSON.stringify((Array.isArray(i["uses"]) ? (i["uses"] as In[]) : []).filter((u) => it.includes(u["item"] as number) && Number.isSafeInteger(u["qty"]) && (u["qty"] as number) > 0).map((u) => ({ item: u["item"], qty: u["qty"] })));
 }
+const ASKED: Record<string, string> = { help: "Question between colleagues", sale: "Question about a product", refund: "Money back", reaction: "Skin reaction", question: "Your question", problem: "Problem you told us about", refused: "Treatment you did not agree to" };
 const h = (s: unknown): string => String(s ?? "").replace(/[&<>"]/g, (x) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[x] ?? x);
 /** Everything the clinic holds about one person, as a page they can read. The tenant doctor's notes are not the clinic's to give. */
 async function file(c: Ctx, id: Id): Promise<string> {
   const p = await c.db.get("select * from patients where id = ?", id) ?? no("That patient was not found.", 404), s = await settings(c.db), own = p["tenant"] === null || s.ownerTenantNotes;
   const table = (title: string, head: string[], rows: unknown[][]) => rows.length ? `<h2>${h(title)}</h2><table><tr>${head.map((x) => `<th>${h(x)}`).join("")}</tr>${rows.map((r) => `<tr>${r.map((x) => `<td>${h(x)}`).join("")}</tr>`).join("")}</table>` : "";
   const facts: [string, unknown][] = [["Patient ID", p["no"]], ["Name", p["name"]], ["Mobile", p["mobile"]], ["Other mobile", p["alt"]], ["Date of birth", p["dob"] ? dmy(String(p["dob"])) : ""], ["Age", years(p, c.now.date)], ["Gender", p["gender"]], ["Address", p["address"]], ["Occupation", p["job"]], ["Employer", p["employer"]], ["Heard of us from", p["source"]], ["Referred by", p["referrer"]], ["Guardian", p["guardian"]], ["Allergies", own ? list<string>(p["allergies"]).join(", ") : ""], ["Medical history", own ? p["history"] : ""], ["Main concern", own ? p["concern"] : ""], ["Patient since", dmy(String(p["since"]))], ["Paid in advance", await advance(c, id) / 100 || ""]];
-  const visits = await Promise.all((await cards(c, "a.patient = ?", id)).map(async (a) => { const t = own ? await c.db.get("select * from treatments where appt = ?", a.id) : undefined, n = own ? (await c.db.get<{ note: string }>("select note from appts where id = ?", a.id))?.note : ""; return [dmy(a.date), clock(a.start), a.what, a.short, STATUS[a.status], [t?.["area"], t?.["energy"], t?.["pulse"], t?.["passes"], t?.["shots"], t?.["skin"], t?.["adverse"], t?.["note"], n].filter(Boolean).join("; ")]; }));
+  const visits = await Promise.all((await cards(c, "a.patient = ?", id)).map(async (a) => { const t = own ? await c.db.get("select * from treatments where appt = ?", a.id) : undefined, x = await c.db.get<{ note: string; why: string; wants: string }>("select note, why, wants from appts where id = ?", a.id), n = [x?.why, x?.wants, own ? x?.note : ""].filter(Boolean).join("; "); return [dmy(a.date), clock(a.start), a.what, a.short, STATUS[a.status], [t?.["area"], t?.["energy"], t?.["pulse"], t?.["passes"], t?.["shots"], t?.["skin"], t?.["adverse"], t?.["note"], n].filter(Boolean).join("; ")]; }));
   const rx = own ? (await c.db.all<{ at: string; version: number; diagnosis: string; advice: string; lines: string }>("select * from rx where patient = ? order by id", id)).map((x) => [dmy(x.at), x.version, x.diagnosis, list<{ name: string; dose: string }>(x.lines).map((l) => `${l.name}: ${l.dose}`).join("; "), x.advice]) : [];
+  const calls = (await c.db.all<{ date: string; why: string; done: string | null; result: string; note: string }>("select date, why, done, result, note from follows where patient = ? order by date, id", id)).map((x) => [dmy(x.date), x.why, x.done ? dmy(x.done) : "", x.result, own ? x.note : ""]);
+  const plans = own ? (await c.db.all<{ made: string; name: string; sessions: number; date: string | null; status: string }>("select n.made, s.name, n.sessions, n.date, n.status from nexts n join services s on s.id = n.service where n.patient = ? order by n.id", id)).map((x) => [dmy(x.made), x.name, x.sessions, x.date ? dmy(x.date) : "", x.status]) : [];
+  const asks = own ? (await c.db.all<{ made: string; kind: string; say: string; answer: string }>("select made, kind, say, answer from asks where patient = ? order by id", id)).map((x) => [dmy(x.made), ASKED[x.kind], x.say, x.answer]) : [];
   const photos = own ? await c.db.all<{ date: string; area: string; angle: string; stage: string; data: string }>("select * from photos where patient = ? and removed is null order by date", id) : [];
-  return `<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${h(p["no"])}</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:900px;margin:24px auto;padding:0 16px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #bbb;padding:6px 10px;text-align:left;vertical-align:top}img{max-width:280px}</style><h1>${h(s.clinic)}: your data</h1><p>Made on ${dmy(c.now.date)}. This is everything the clinic keeps about you${own ? "" : ", except the notes of your own doctor. Ask that doctor for them"}.</p>${table("You", ["What", "Value"], facts.filter((f) => f[1]))}${table("Visits", ["Date", "Time", "Treatment", "Doctor", "Status", "Record"], visits)}${table("Prescriptions", ["Date", "Version", "Diagnosis", "Medicines", "Advice"], rx)}${table("Bills", ["Bill", "Date", "For", "Total ₹", "Paid ₹", "Due ₹"], (await bills(c, "patient = ? order by n", id)).map((b) => [b.id, dmy(b.date), b.what, b.total / 100, b.paid / 100, b.cancelled ? "Cancelled" : b.due / 100]))}${table("Consents", ["Date", "For", "Signed by", "Withdrawn"], (await c.db.all<{ at: string; kind: string; signer: string; withdrawn: string | null }>("select * from consents where patient = ? order by id", id)).map((x) => [dmy(x.at), KIND[x.kind], x.signer, x.withdrawn ? dmy(x.withdrawn) : ""]))}${table("Who opened or changed your file", ["When", "Who", "What"], (await c.db.all<{ at: string; who: string; what: string }>("select a.at, coalesce(u.name, 'Outside the clinic') as who, a.what from audit a left join users u on u.id = a.who where a.patient = ? order by a.id", id)).map((a) => [`${dmy(a.at)} ${a.at.slice(11)}`, a.who, a.what]))}${photos.map((f) => `<figure><img src="${h(f.data)}" alt=""><figcaption>${h(`${f.stage}, ${dmy(f.date)}, ${f.area}, ${f.angle}`)}</figcaption></figure>`).join("")}</html>`;
+  return `<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${h(p["no"])}</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:900px;margin:24px auto;padding:0 16px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #bbb;padding:6px 10px;text-align:left;vertical-align:top}img{max-width:280px}</style><h1>${h(s.clinic)}: your data</h1><p>Made on ${dmy(c.now.date)}. This is everything the clinic keeps about you${own ? "" : ", except the notes of your own doctor. Ask that doctor for them"}.</p>${table("You", ["What", "Value"], facts.filter((f) => f[1]))}${table("Visits", ["Date", "Time", "Treatment", "Doctor", "Status", "Record"], visits)}${table("Prescriptions", ["Date", "Version", "Diagnosis", "Medicines", "Advice"], rx)}${table("What the doctor planned next", ["Date", "Treatment", "Sessions", "From", "Status"], plans)}${table("Calls", ["Day", "About", "Called on", "Result", "Note"], calls)}${table("Questions in the team about you", ["Date", "About", "Question", "Answer"], asks)}${table("Bills", ["Bill", "Date", "For", "Total ₹", "Paid ₹", "Due ₹"], (await bills(c, "patient = ? order by n", id)).map((b) => [b.id, dmy(b.date), b.what, b.total / 100, b.paid / 100, b.cancelled ? "Cancelled" : b.due / 100]))}${table("Consents", ["Date", "For", "Signed by", "Withdrawn"], (await c.db.all<{ at: string; kind: string; signer: string; withdrawn: string | null }>("select * from consents where patient = ? order by id", id)).map((x) => [dmy(x.at), KIND[x.kind], x.signer, x.withdrawn ? dmy(x.withdrawn) : ""]))}${table("Who opened or changed your file", ["When", "Who", "What"], (await c.db.all<{ at: string; who: string; what: string }>("select a.at, coalesce(u.name, 'Outside the clinic') as who, a.what from audit a left join users u on u.id = a.who where a.patient = ? order by a.id", id)).map((a) => [`${dmy(a.at)} ${a.at.slice(11)}`, a.who, a.what]))}${photos.map((f) => `<figure><img src="${h(f.data)}" alt=""><figcaption>${h(`${f.stage}, ${dmy(f.date)}, ${f.area}, ${f.angle}`)}</figcaption></figure>`).join("")}</html>`;
 }

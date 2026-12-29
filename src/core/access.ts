@@ -119,8 +119,10 @@ export async function takeBack(c: Ctx, id: Id): Promise<{ say: string }> {
   if (c.now.ms - u.at > 600_000 || !TABLES.includes(u.tbl)) no("It is too late to undo this.");
   if (await snap(c.db, u.tbl, u.row) !== u.after) no("Someone has changed this since. It was not undone.");
   {
-    if (u.before === null) await c.db.run(`delete from ${u.tbl} where id = ?`, u.row);
-    else {
+    if (u.before === null) {
+      if (u.tbl === "appts") await c.db.run("update asks set appt = null where appt = ?", u.row);
+      await c.db.run(`delete from ${u.tbl} where id = ?`, u.row);
+    } else {
       const old = JSON.parse(u.before) as Row, keys = Object.keys(old).filter((k) => k !== "id");
       await c.db.run(`update ${u.tbl} set ${keys.map((k) => `${k} = ?`).join(", ")} where id = ?`, ...keys.map((k) => old[k] ?? null), u.row);
     }

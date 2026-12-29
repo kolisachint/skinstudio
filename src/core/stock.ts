@@ -1,5 +1,6 @@
 import { can, type Ctx, door, log, patient, reads, settings, type PRow, seesAllergies } from "./access";
 import { addDays, type Db, date, daysFrom, type Id, type In, int, list, need, no, opt, pick, plural, str, strs } from "./kit";
+import { arrived, orders } from "./asks";
 import { FLAG, type Flag } from "./words";
 
 // Stock by batch. The earliest expiry goes first, expired stock is blocked, and every move is written down.
@@ -55,23 +56,25 @@ async function holders(c: Ctx, item: Id): Promise<Set<Id>> {
   const from = addDays(c.now.date, -(await settings(c.db)).rxDays);
   return new Set((await c.db.all<{ patient: number; lines: string }>("select patient, lines from rx where replaced is null and at >= ?", from)).filter((x) => list<{ item?: number }>(x.lines).some((l) => l.item === item)).map((x) => x.patient));
 }
-/** What the seller must know. Reception is told to ask, not told the allergy. `stop` means the sale cannot go on. */
-export async function saleWarning(c: Ctx, i: { id: number; name: string; kind: string; contains: string[] }, p: PRow): Promise<{ say: string; stop: boolean } | null> {
+/** What the seller must know. Reception is told to ask, not told the allergy. `stop` means the sale cannot go on. `allowed` is a doctor's yes to this one sale, today. */
+export async function saleWarning(c: Ctx, i: { id: number; name: string; kind: string; contains: string[] }, p: PRow): Promise<{ say: string; stop: boolean; allowed?: { ask: Id; by: string } } | null> {
   if (!await mayBuy(c.db, c, i, p.id)) return { stop: true, say: `${i.name} is a medicine. ${p.name} has no prescription for it from the last ${(await settings(c.db)).rxDays} days.` };
   const hit = allergyIn(p, i.contains);
   if (!hit.length) return null;
+  const ok = await c.db.get<{ id: number; name: string }>("select a.id, coalesce(d.short, u.name) as name from asks a join users u on u.id = a.taken left join doctors d on d.id = u.id where a.kind = 'sale' and a.yes = 1 and a.used is null and a.patient = ? and a.item = ? and substr(a.answered, 1, 10) = ? order by a.id", p.id, i.id, c.now.date);
+  if (ok) return { say: `${ok.name} has allowed this sale once, today.`, stop: false, allowed: { ask: ok.id, by: ok.name } };
   return await seesAllergies(c, p) ? { say: `${i.name} contains ${hit.join(" and ").toLowerCase()}. ${p.name} is allergic to it.`, stop: !await reads(c, p) } : { say: `Ask the doctor before you sell this to ${p.name}.`, stop: true };
 }
 
 const KINDS = ["Medicine", "Consumable", "Retail"] as const;
 const money = (c: Ctx) => can(c, "owner");
 export const stockGets = {
-  stock: door("stock", async (c) => (await items(c, c.me.role === "reception" ? "active = 1 and kind <> 'Consumable'" : "active = 1")).map((i) => ({ ...i, buy: money(c) || c.me.role === "staff" ? i.buy : 0 }))),
+  stock: door("stock", async (c) => { const asked = await orders(c); return (await items(c, c.me.role === "reception" ? "active = 1 and kind <> 'Consumable'" : "active = 1")).map((i) => ({ ...i, buy: money(c) || c.me.role === "staff" ? i.buy : 0, order: asked.get(i.id) ?? null })); }),
   item: door("stock", async (c, i) => {
     const it = (await items(c, `id = ${int(i, "id")}`))[0] ?? no("That item was not found.", 404);
     if (c.me.role === "reception" && it.kind === "Consumable") no("That item was not found.", 404);
     const batches = (await c.db.all<Batch & Record<string, never>>("select * from batches where item = ? and qty > 0 order by expiry, id", it.id)).map((b) => ({ ...b, dead: b.expiry < c.now.date, cost: money(c) ? b.cost : 0 }));
-    return { ...it, buy: money(c) ? it.buy : 0, batches, first: batches.find((b) => !b.dead)?.id ?? null,
+    return { ...it, buy: money(c) ? it.buy : 0, batches, first: batches.find((b) => !b.dead)?.id ?? null, order: (await orders(c)).get(it.id) ?? null,
       moves: can(c, "stockIn") ? await c.db.all<{ id: number; qty: number; kind: string; why: string; date: string; time: number; no: string; who: string }>("select m.id, m.qty, m.kind, m.why, m.date, m.time, b.no, u.name as who from moves m join batches b on b.id = m.batch join users u on u.id = m.by where m.item = ? order by m.id desc limit 60", it.id) : [] };
   }),
   /** The people this item can be sold to. */
@@ -104,6 +107,7 @@ export const stockActs = {
     const batch = same?.id ?? await c.db.run("insert into batches (item, no, expiry, qty, supplier, cost, received) values (?,?,?,0,?,?,?)", it.id, no_, exp, supplier, Math.max(0, cost), c.now.date);
     await c.db.run("update batches set qty = qty + ? where id = ?", qty, batch);
     await move(c, it.id, batch, qty, "in", `From ${supplier}`);
+    await arrived(c, it.id);
     await log(c, "stockIn", `Took in ${qty} × ${it.name}, batch ${no_}`);
     return { say: `${plural(qty, it.unit)} of ${it.name} added` };
   }),
